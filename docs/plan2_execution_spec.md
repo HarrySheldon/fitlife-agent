@@ -48,6 +48,13 @@
 - 最终规格复审与质量复审均 PASS。PostgreSQL RAG 门禁保持 Recall@5=0.9554、MRR=0.9411、nDCG@5=0.9396、nDCG@10=0.9492；红队 30/30 拦截、0/14 误拒。`git diff --check` 通过。最新全项目终验仍在 2.5，未将历史快照或限定套件改写为全项目通过。
 - 验证日志保存在忽略目录 `.tmp/plan2-phase23-tests.log`、`.tmp/plan2-phase23-root-final-review-verification.log`、`.tmp/plan2-phase23-rag-gate.log`、`.tmp/plan2-phase23-redteam-gate.log`；所有模型均为假 SDK / Mock，未调用真实模型、未修改正式数据库。
 
+### 2.3 确认约束后续修补（2026-11-29）
+
+- 2.4 扩大回归发现三个既有计划确认用例报 `CONSTRAINT_CHANGED`，在 2.3 提交的原 API 基线上同样失败。原因是已有过敏限制转成持久化健康卡片后，存储 ID、采集时间及重复表示被误判为新的健康事实；确认校验此前已经会从同一过敏列表派生这些限制。
+- 健康字段改为比较有效事实，复用相同确定性派生，排除存储 ID、来源记录引用和采集时间等元数据，保留严重度、置信度、来源类型、临床描述、作用域及有效期。未声明或未知的派生依赖沿用任务已澄清信息；明确空列表及独立健康事实增删仍会阻止确认。其他约束字段的比较未放宽，健康来源明确未版本化仍拒绝。
+- 原三个确认失败恢复通过，新增 19 项回归覆盖实际 PostgreSQL 确认事务和必要纯逻辑。首次相关整组 53 passed；partial-reader 边界先 2 failed / 2 passed，再修到新增 19 项及原三项合计 22 passed。规格及质量复审均 PASS。
+- 主会话最终将健康约束、计划 API/服务和 Redis 入口一起独立复验，**81 passed，78.99 秒，exit 0**，`git diff --check` 通过。未移除实际约束变化拒绝，也未将旧失败测试改成期待拒绝。日志 `.tmp/plan2-health-constraint-drift-fix.log`、`.tmp/plan2-drift-and-redis-root-verification.log`。
+
 ## 0. 执行上下文与硬性约束（必读）
 
 - **工作目录**：仓库根目录（当前分支：`feat/plan2-protocol-mcp-redis-rls`，基于 `main` `63312f9`，已完成 Plan 1：OTel/Langfuse、SSE 流式、Hybrid RAG 升级、44 条红队门禁、`Pass^k` 与首错归因、GitHub Actions CI）。

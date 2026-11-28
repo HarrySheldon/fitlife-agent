@@ -751,7 +751,7 @@ def test_confirm_refuses_a_document_that_no_longer_validates(tmp_path):
                         third["task"]["candidate"]["digest"], key="confirm-1")
 
 
-def _real_wiring(tmp_path, *, allergies=None):
+def _real_wiring(tmp_path, *, allergies=None, health_memories=None):
     """The production store, not a stub: real database, real profile reader.
 
     ``allergies`` is what the versioned safety record holds. ``None`` leaves the
@@ -771,7 +771,10 @@ def _real_wiring(tmp_path, *, allergies=None):
         PostgresProfileTargetRepository,
     )
 
-    service, repo, task, third, _ = _awaiting(tmp_path)
+    constraints = dict(CONSTRAINTS)
+    if health_memories is not None:
+        constraints['health_memories'] = health_memories
+    service, repo, task, third, _ = _awaiting(tmp_path, constraints=constraints)
     profiles = PostgresProfileTargetRepository(repo.database, clock=lambda: NOW)
     setup = profiles.bootstrap(
         "alice",
@@ -790,6 +793,13 @@ def _real_wiring(tmp_path, *, allergies=None):
     if allergies is not None:
         profiles.append_safety_if_changed(
             "alice", SafetyVersionInput(allergies_or_restrictions=allergies))
+    if health_memories:
+        from backend.infrastructure.repositories.postgres_health_memory_repository import (
+            PostgresHealthMemoryRepository,
+        )
+        memories = PostgresHealthMemoryRepository(repo.database, clock=lambda: NOW)
+        for card in health_memories:
+            memories.add('alice', card)
     # Same clock as the task store, or the real one would judge the fixture's
     # timestamps against today and call an unexpired candidate expired.
     plans = PostgresPlanRepository(repo.database, clock=lambda: NOW,

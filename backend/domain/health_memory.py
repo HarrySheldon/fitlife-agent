@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import re
 from typing import Literal
 from uuid import uuid4
@@ -80,6 +81,34 @@ def extract_profile_memories(profile, user_id, *, source_ref='current-profile'):
             cards.append(HealthMemoryCard(user_id=user_id, category=category, subject=subject,
                 summary=str(item), source_type='profile', source_ref=source_ref))
     return merge_health_memories([], cards)
+
+
+def effective_health_constraints(constraints, *, now=None):
+    """Comparable evidence, including the profile facts the validator derives.
+
+    Storage identities, source record references and ingestion times do not
+    change a restriction. Its source type, scope, severity and validity do;
+    retain those even when two cards block the same movement today.
+    """
+    now = now or utc_now()
+    evidence = list(constraints.get('health_memories') or ())
+    evidence.extend(extract_profile_memories({
+        'allergies_or_restrictions': constraints.get('allergies_or_restrictions') or (),
+    }, 'profile-validation'))
+    facts = set()
+    for raw in evidence:
+        card = raw if isinstance(raw, HealthMemoryCard) else HealthMemoryCard.model_validate(raw)
+        if not card.effective(now) or card.source_type not in {'profile', 'user_confirmed'}:
+            continue
+        fact = card.model_dump(mode='json', exclude={
+            'id', 'user_id', 'source_ref', 'created_at', 'updated_at', 'status',
+        })
+        fact['subject'] = card.subject.casefold()
+        for field in ('valid_from', 'expires_at'):
+            value = getattr(card, field)
+            fact[field] = value.astimezone(timezone.utc).isoformat() if value is not None else None
+        facts.add(json.dumps(fact, sort_keys=True, ensure_ascii=False))
+    return tuple(sorted(facts))
 
 
 def _leaves(value, path):

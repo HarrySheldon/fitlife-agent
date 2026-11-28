@@ -49,6 +49,7 @@ _HARD_CONSTRAINT_FIELDS = (
     "available_equipment",
     "session_minutes",
     "forbidden_exercises",
+    "health_memories",
 )
 
 
@@ -463,7 +464,19 @@ def _constraint_drift(snapshot: Mapping[str, object],
     answered task. A field the source does not state cannot contradict anything,
     so only stated-and-different counts as drift.
     """
+    from backend.domain.health_memory import effective_health_constraints, utc_now
+    now = utc_now()
+    health_source = dict(source)
+    # A partial reader cannot revoke task clarifications by omitting the
+    # profile field from which the validator derives health evidence. An
+    # explicitly empty list still withdraws that evidence; explicit cards
+    # always remain the source's own list, including an empty one.
+    if source.get('allergies_or_restrictions') is None:
+        health_source['allergies_or_restrictions'] = snapshot.get('allergies_or_restrictions')
     return sorted(
         key for key, value in source.items()
-        if value is not None and snapshot.get(key) != value
+        if value is not None and (
+            effective_health_constraints(snapshot, now=now) != effective_health_constraints(health_source, now=now)
+            if key == 'health_memories' else snapshot.get(key) != value
+        )
     )
