@@ -23,6 +23,7 @@ function Invoke-Startup {
         return
     }
 
+    Assert-DatabaseConfiguration
     Assert-DockerCommand
     Wait-ForDockerEngine
 
@@ -55,6 +56,15 @@ function Invoke-Startup {
     Write-Host "Frontend: $frontendUrl"
     Write-Host "Backend:  $backendUrl"
     Write-Host "Health:   $backendUrl/health/ready"
+}
+
+function Assert-DatabaseConfiguration {
+    $runtimeDsn = Get-ConfiguredSetting -Name "DATABASE_URL"
+    $adminDsn = Get-ConfiguredSetting -Name "DATABASE_ADMIN_URL"
+    if (-not $runtimeDsn -or -not $adminDsn -or $runtimeDsn -match 'REPLACE_ME' -or $runtimeDsn -eq $adminDsn) {
+        throw "Configure DATABASE_URL with an independent runtime LOGIN and DATABASE_ADMIN_URL with its explicit maintenance account. Compose runs maintenance before the backend; existing credentials are never rewritten."
+    }
+    Write-Host "Database startup: explicit maintenance, then low privilege runtime."
 }
 
 function Assert-EnvironmentFileIsPrivate {

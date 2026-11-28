@@ -39,9 +39,10 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = get_settings()
-    database = PostgresDatabase(
-        args.database_url or settings.database_url,
+    database = None if args.verify_only not in (None, "__LIVE__") else PostgresDatabase(
+        args.database_url or settings.database_admin_url,
         schema=args.schema or settings.database_schema,
+        enforce_rls=False,
     )
 
     if args.verify_only == "__LIVE__":

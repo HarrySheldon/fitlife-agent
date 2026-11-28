@@ -18,7 +18,6 @@ from backend.i18n import (
     translate_public_message,
 )
 from backend.infrastructure.observability import shutdown_telemetry
-from backend.infrastructure.startup import run_startup
 from backend.schemas import ApiError, ApiResponse
 from backend.agent.runtime import BudgetExceeded, TaskBudgetExceeded, RunCancelled, RunTimedOut, RuntimeControlError
 
@@ -32,7 +31,10 @@ def _safe_language_for_request(request: Request) -> AppLanguage:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    run_startup()
+    from backend.infrastructure.postgres.runtime import ensure_database_ready
+    from backend.safety.gate import default_pack
+    default_pack()
+    ensure_database_ready()
     try:
         yield
     finally:
@@ -48,7 +50,15 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def assign_request_id(request: Request, call_next):
         request.state.request_id = uuid4().hex
-        response = await call_next(request)
+        from backend.infrastructure.postgres.database import rls_user_scope, rls_anonymous_scope
+        from backend.tools.auth_store import user_from_token
+        from backend.api.dependencies import _bearer_token
+        token = _bearer_token(request.headers.get("authorization"))
+        from starlette.concurrency import run_in_threadpool
+        user = await run_in_threadpool(user_from_token, token) if token else None
+        scope = rls_user_scope(user.user_id) if user else rls_anonymous_scope(uuid4().hex)
+        with scope:
+            response = await call_next(request)
         response.headers["x-request-id"] = request.state.request_id
         return response
 

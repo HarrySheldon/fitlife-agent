@@ -108,7 +108,7 @@ def observe_database(target=None, *, actors=None, data_dir=None):
         database = target
     else:
         settings = get_settings()
-        database = PostgresDatabase(settings.database_url, schema=settings.database_schema)
+        database = PostgresDatabase(settings.database_url, schema=settings.database_schema, enforce_rls=settings.database_enforce_rls)
     with database.connection() as connection:
         tables = {
             row[0]

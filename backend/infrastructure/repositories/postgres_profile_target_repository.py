@@ -56,38 +56,34 @@ class PostgresProfileTargetRepository:
         self._id_factory = id_factory or (lambda: uuid4().hex)
 
     def get_setup(self, user_id: str) -> ProfileTargetSetup:
-        with self.database.connection() as connection:
-            connection.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            try:
-                profile_row = connection.execute(
-                    f"""
-                    SELECT * FROM user_profile_versions
-                    WHERE user_id = ?
-                    ORDER BY {_VERSION_ORDER_BY}
-                    LIMIT 1
-                    """,
-                    (user_id,),
-                ).fetchone()
-                goal_row = connection.execute(
-                    f"""
-                    SELECT * FROM overall_goal_versions
-                    WHERE user_id = ?
-                    ORDER BY {_VERSION_ORDER_BY}
-                    LIMIT 1
-                    """,
-                    (user_id,),
-                ).fetchone()
-                target_row = connection.execute(
-                    f"""
-                    SELECT * FROM daily_target_versions
-                    WHERE user_id = ?
-                    ORDER BY {_VERSION_ORDER_BY}
-                    LIMIT 1
-                    """,
-                    (user_id,),
-                ).fetchone()
-            finally:
-                connection.rollback()
+        with self.database.snapshot() as connection:
+            profile_row = connection.execute(
+                f"""
+                SELECT * FROM user_profile_versions
+                WHERE user_id = ?
+                ORDER BY {_VERSION_ORDER_BY}
+                LIMIT 1
+                """,
+                (user_id,),
+            ).fetchone()
+            goal_row = connection.execute(
+                f"""
+                SELECT * FROM overall_goal_versions
+                WHERE user_id = ?
+                ORDER BY {_VERSION_ORDER_BY}
+                LIMIT 1
+                """,
+                (user_id,),
+            ).fetchone()
+            target_row = connection.execute(
+                f"""
+                SELECT * FROM daily_target_versions
+                WHERE user_id = ?
+                ORDER BY {_VERSION_ORDER_BY}
+                LIMIT 1
+                """,
+                (user_id,),
+            ).fetchone()
         return ProfileTargetSetup(
             profile=_profile_from_row(profile_row) if profile_row else None,
             goal=_goal_from_row(goal_row) if goal_row else None,

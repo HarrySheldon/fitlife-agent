@@ -164,8 +164,7 @@ def verify_backup_file(backup_path: Path) -> DatabaseBackup:
 
 def _export_logical_snapshot(database: PostgresDatabase, status: DatabaseBackup) -> dict:
     tables_data: dict[str, list[dict]] = {}
-    with database.connection() as conn:
-        conn.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with database.snapshot() as conn:
         table_rows = conn.execute(
             """
             SELECT table_name
@@ -195,7 +194,6 @@ def _export_logical_snapshot(database: PostgresDatabase, status: DatabaseBackup)
                 continue
             rows = conn.execute(f'SELECT {select_cols} FROM "{table_name}"').fetchall()
             tables_data[table_name] = [dict(r) for r in rows]
-        conn.rollback()
 
     return {
         "format": "fitlife-postgres-snapshot-v1",

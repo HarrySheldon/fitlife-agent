@@ -25,7 +25,7 @@ from backend.infrastructure.migration.legacy_account_state import (
 from backend.infrastructure.migration.legacy_csv import LegacyCsvMigrator
 from backend.infrastructure.postgres.database import PostgresDatabase
 from backend.infrastructure.postgres.migrations import run_migrations
-from backend.infrastructure.postgres.runtime import get_database
+from backend.infrastructure.postgres.runtime import get_admin_database
 from backend.infrastructure.postgres.schema import RECORDS_MIGRATIONS
 from backend.infrastructure.repositories.postgres_coach_conversation_repository import (
     PostgresCoachConversationRepository,
@@ -63,7 +63,9 @@ def run_startup(
     global _last_summary
     started = time.monotonic()
     settings = get_settings()
-    database = database or get_database()
+    database = database or get_admin_database()
+    if database.enforce_rls:
+        raise RuntimeError("Startup maintenance requires an explicit admin connection")
     data_dir = Path(data_dir or settings.data_dir)
     food_seed_path = settings.food_catalog_seed_path if settings.food_catalog_seed_path.exists() else FOOD_SEED_PATH
     exercise_seed_path = (

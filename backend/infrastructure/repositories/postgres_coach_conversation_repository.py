@@ -746,57 +746,53 @@ class PostgresCoachConversationRepository:
             raise ValueError("max_bytes must be a positive integer")
         moment = now or datetime.now(timezone.utc)
         cutoff = _stamp(moment - timedelta(days=RETENTION_DAYS), field="now")
-        with self.database.connection() as connection:
-            connection.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            try:
-                conversations = connection.execute(
+        with self.database.snapshot() as connection:
+            conversations = connection.execute(
+                """
+                SELECT * FROM coach_conversations
+                WHERE user_id = ? AND status = ? AND kind = 'user'
+                ORDER BY created_at, conversation_id
+                """,
+                (user_id, _ACTIVE),
+            ).fetchall()
+            payload = []
+            for conversation in conversations:
+                rows = connection.execute(
                     """
-                    SELECT * FROM coach_conversations
-                    WHERE user_id = ? AND status = ? AND kind = 'user'
-                    ORDER BY created_at, conversation_id
+                    SELECT m.* FROM coach_messages AS m
+                    JOIN coach_messages AS question
+                      ON question.turn_id = m.turn_id AND question.role = 'user'
+                    WHERE m.user_id = ? AND m.conversation_id = ?
+                      AND question.created_at > ? AND m.created_at > ?
+                    ORDER BY m.created_at,
+                         CASE m.role WHEN 'user' THEN 0 ELSE 1 END,
+                         m.message_id
                     """,
-                    (user_id, _ACTIVE),
+                    (user_id, conversation["conversation_id"], cutoff, cutoff),
                 ).fetchall()
-                payload = []
-                for conversation in conversations:
-                    rows = connection.execute(
-                        """
-                        SELECT m.* FROM coach_messages AS m
-                        JOIN coach_messages AS question
-                          ON question.turn_id = m.turn_id AND question.role = 'user'
-                        WHERE m.user_id = ? AND m.conversation_id = ?
-                          AND question.created_at > ? AND m.created_at > ?
-                        ORDER BY m.created_at,
-                             CASE m.role WHEN 'user' THEN 0 ELSE 1 END,
-                             m.message_id
-                        """,
-                        (user_id, conversation["conversation_id"], cutoff, cutoff),
-                    ).fetchall()
-                    if not rows:
-                        # Nothing is still visible, so neither the title nor the chat
-                        # itself belongs in the export.
-                        continue
-                    payload.append(
-                        {
-                            "conversation_id": conversation["conversation_id"],
-                            "title": conversation["title"],
-                            "created_at": conversation["created_at"],
-                            "updated_at": conversation["updated_at"],
-                            "messages": [
-                                {
-                                    "message_id": row["message_id"],
-                                    "turn_id": row["turn_id"],
-                                    "role": row["role"],
-                                    "body": row["body"],
-                                    "review_status": row["review_status"],
-                                    "created_at": row["created_at"],
-                                }
-                                for row in rows
-                            ],
-                        }
-                    )
-            finally:
-                connection.rollback()
+                if not rows:
+                    # Nothing is still visible, so neither the title nor the chat
+                    # itself belongs in the export.
+                    continue
+                payload.append(
+                    {
+                        "conversation_id": conversation["conversation_id"],
+                        "title": conversation["title"],
+                        "created_at": conversation["created_at"],
+                        "updated_at": conversation["updated_at"],
+                        "messages": [
+                            {
+                                "message_id": row["message_id"],
+                                "turn_id": row["turn_id"],
+                                "role": row["role"],
+                                "body": row["body"],
+                                "review_status": row["review_status"],
+                                "created_at": row["created_at"],
+                            }
+                            for row in rows
+                        ],
+                    }
+                )
         serialized = json.dumps(
             {"conversations": payload}, ensure_ascii=False, sort_keys=True, indent=2
         ).encode("utf-8")

@@ -65,8 +65,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         settings = get_settings()
         database = PostgresDatabase(
-            args.database or settings.database_url,
+            args.database or settings.database_admin_url,
             schema=args.schema or settings.database_schema,
+            enforce_rls=False,
         )
         ensure_database_ready(database)
         importer = CatalogReceiver(PostgresCatalogSink(database))

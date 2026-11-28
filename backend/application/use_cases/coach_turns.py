@@ -452,7 +452,11 @@ class CoachTurnService:
         execution = _Execution()
         with self._lock:
             self._running[turn_id] = execution
-        execution.future = self.executor.submit(self._run, user_id, turn_id, request, execution)
+        from backend.infrastructure.postgres.database import rls_user_scope
+        def run_owned():
+            with rls_user_scope(user_id):
+                return self._run(user_id, turn_id, request, execution)
+        execution.future = self.executor.submit(run_owned)
 
     def _run(
         self, user_id: str, turn_id: str, request: CoachTurnRequest, execution: _Execution

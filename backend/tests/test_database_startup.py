@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from backend.config import get_settings
 from backend.infrastructure import startup as startup_module
 from backend.infrastructure.postgres.runtime import get_database
+from backend.infrastructure.postgres.schema import RECORDS_MIGRATIONS
 from backend.main import create_app
 from backend.tools.data_access import (
     DEFAULT_PROFILE,
@@ -47,6 +48,7 @@ def test_startup_initializes_database_without_breaking_csv_reads(isolated_runtim
             "WHERE table_schema = current_schema() AND table_name = 'schema_migrations'"
         ).fetchone()
     assert before_table is None
+    startup_module.run_startup(database, data_dir)
 
     with TestClient(application) as client:
         with database.connection() as connection:
@@ -79,7 +81,7 @@ def test_startup_initializes_database_without_breaking_csv_reads(isolated_runtim
             "SELECT version FROM schema_migrations ORDER BY version"
         ).fetchall()
 
-    assert [version for version, in versions] == list(range(1, 17))
+    assert [version for version, in versions] == list(range(1, RECORDS_MIGRATIONS[-1].version + 1))
 
 
 def test_registration_after_startup_immediately_cuts_over_empty_user(isolated_runtime):

@@ -11,11 +11,19 @@ def get_database() -> PostgresDatabase:
     return PostgresDatabase(
         settings.database_url,
         schema=settings.database_schema,
+        enforce_rls=settings.database_enforce_rls,
     )
 
 
+def get_admin_database() -> PostgresDatabase:
+    settings = _config.get_settings()
+    if not settings.database_admin_url:
+        raise RuntimeError("DATABASE_ADMIN_URL is required for explicit maintenance")
+    return PostgresDatabase(settings.database_admin_url, schema=settings.database_schema, enforce_rls=False)
+
+
 def initialize_database() -> None:
-    run_migrations(get_database(), RECORDS_MIGRATIONS)
+    run_migrations(get_admin_database(), RECORDS_MIGRATIONS)
 
 
 def ensure_database_ready(database: PostgresDatabase | None = None) -> PostgresDatabase:
@@ -38,6 +46,8 @@ def ensure_database_ready(database: PostgresDatabase | None = None) -> PostgresD
             latest_version = int(version_row["version"]) if version_row is not None else 0
     expected_version = RECORDS_MIGRATIONS[-1].version
     if latest_version < expected_version:
+        if db.enforce_rls:
+            raise RuntimeError("Database requires explicit maintenance migrations before runtime startup")
         run_migrations(db, RECORDS_MIGRATIONS)
     return db
 
@@ -45,6 +55,7 @@ def ensure_database_ready(database: PostgresDatabase | None = None) -> PostgresD
 __all__ = [
     "ensure_database_ready",
     "get_database",
+    "get_admin_database",
     "initialize_database",
     "reset_database_pools",
 ]

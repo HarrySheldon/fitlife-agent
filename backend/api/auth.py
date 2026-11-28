@@ -19,6 +19,7 @@ from backend.config import get_settings
 from backend.infrastructure.migration.legacy_csv import LegacyCsvMigrator
 from backend.infrastructure.postgres.errors import DatabaseError
 from backend.infrastructure.postgres.runtime import get_database
+from backend.infrastructure.postgres.database import rls_user_scope
 
 
 router = APIRouter(prefix="/auth")
@@ -54,8 +55,9 @@ def register(request: Request, payload: AuthRegisterRequest):
             status_code=400,
         ) from exc
 
-    ensure_user_data(user.user_id)
-    _cutover_new_user(user.user_id)
+    with rls_user_scope(user.user_id):
+        ensure_user_data(user.user_id)
+        _cutover_new_user(user.user_id)
     return ok(_session(user).model_dump(), message_for_request("AUTH_REGISTERED", request))
 
 
@@ -68,7 +70,8 @@ def login(request: Request, payload: AuthLoginRequest):
             message="Invalid account or password.",
             status_code=401,
         )
-    ensure_user_data(user.user_id)
+    with rls_user_scope(user.user_id):
+        ensure_user_data(user.user_id)
     return ok(_session(user).model_dump(), message_for_request("AUTH_LOGGED_IN", request))
 
 

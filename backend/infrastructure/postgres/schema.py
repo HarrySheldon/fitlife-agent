@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from backend.infrastructure.postgres.migrations import Migration
+from backend.infrastructure.postgres.rls import migration_statements
 
 _UTC_NOW = "to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
 
@@ -1486,4 +1487,9 @@ RECORDS_MIGRATIONS: tuple[Migration, ...] = (
             'CREATE INDEX idx_health_memory_owner_status_category ON user_health_memories(user_id, status, category)',
         ),
     ),
+)
+
+
+RECORDS_MIGRATIONS += (
+    Migration(version=18, name="postgres_row_level_security", statements=migration_statements()),
 )

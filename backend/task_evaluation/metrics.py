@@ -110,7 +110,7 @@ def runtime_metrics(root=None, *, database=None):
     )
     if db is None:
         settings = get_settings()
-        db = PostgresDatabase(settings.database_url, schema=settings.database_schema)
+        db = PostgresDatabase(settings.database_url, schema=settings.database_schema, enforce_rls=settings.database_enforce_rls)
     with db.connection() as connection:
         tables = {
             row[0]

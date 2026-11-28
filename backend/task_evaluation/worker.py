@@ -81,7 +81,7 @@ def worker_main(channel, declaration, temporary, strategy="reference", cache_sta
                 if key.lower() in Settings.model_fields or any(word in key.upper() for word in ("API_KEY", "SECRET", "TOKEN", "CREDENTIAL")):
                     os.environ.pop(key, None)
             Settings.settings_customise_sources = classmethod(lambda cls, settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings: (init_settings,))
-            fixed = Settings(_env_file=None, data_dir=root, database_url=base_database_url, database_schema=eval_schema, auth_secret="synthetic-evaluation-only", llm_enabled=False,
+            fixed = Settings(_env_file=None, data_dir=root, database_url=base_database_url, database_schema=eval_schema, database_enforce_rls=False, database_admin_url=base_database_url, auth_secret="synthetic-evaluation-only", llm_enabled=False,
                              interactive_entry_enabled='interactive_entry' in scenario.requires,
                              coach_conversations_enabled='coach_conversations' in scenario.requires,
                              coach_agent_mode='unified' if 'unified_coach' in scenario.requires else 'legacy',
@@ -103,6 +103,8 @@ def worker_main(channel, declaration, temporary, strategy="reference", cache_sta
 
             eval_db = PostgresDatabase(base_database_url, schema=eval_schema)
             eval_db.create_schema()
+            from backend.infrastructure.startup import run_startup
+            run_startup(eval_db, data_dir=root)
 
             parsed_db = urlparse(base_database_url)
             db_port = parsed_db.port or 5432

@@ -39,6 +39,7 @@ def get_agent_runtime():
         settings.task_cache_enabled,
         repr(settings.agent_runtime_policy),
         settings.database_url,
+        settings.database_enforce_rls,
         settings.database_schema or "public",
         settings.telemetry_exporter,
         settings.otel_service_name,
@@ -50,6 +51,7 @@ def get_agent_runtime():
             database = PostgresDatabase(
                 settings.database_url,
                 schema=settings.database_schema,
+                enforce_rls=settings.database_enforce_rls,
             )
             repository = PostgresRunRepository(database)
             resolver = ConfigurationResolver(

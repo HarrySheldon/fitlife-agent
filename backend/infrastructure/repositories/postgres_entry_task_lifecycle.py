@@ -102,45 +102,41 @@ class PostgresEntryTaskLifecycleRepository:
                 raise ValueError('Entry task export exceeds size limit')
             output.extend(value)
 
-        with self.database.connection() as connection:
+        with self.database.snapshot() as connection:
             # A read transaction keeps the sections coherent without a write lock.
-            connection.execute('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
-            try:
-                # Inspect lengths before materializing any potentially large body or ID.
-                for query in (
-                    "SELECT COALESCE(SUM(octet_length(payload_json)+octet_length(id)),0) FROM record_drafts WHERE user_id=? AND kind='smart_entry'",
-                    'SELECT COALESCE(SUM(octet_length(task_id)),0) FROM task_budgets WHERE user_id=?',
-                    'SELECT COALESCE(SUM(octet_length(draft_id)+octet_length(item_id)+octet_length(meal_id)+octet_length(meal_item_id)),0) FROM entry_item_commits WHERE user_id=?',
-                ):
-                    if connection.execute(query, (user_id,)).fetchone()[0] > max_bytes:
-                        raise ValueError('Entry task source exceeds size limit')
-                append(b'{"drafts":[')
+            # Inspect lengths before materializing any potentially large body or ID.
+            for query in (
+                "SELECT COALESCE(SUM(octet_length(payload_json)+octet_length(id)),0) FROM record_drafts WHERE user_id=? AND kind='smart_entry'",
+                'SELECT COALESCE(SUM(octet_length(task_id)),0) FROM task_budgets WHERE user_id=?',
+                'SELECT COALESCE(SUM(octet_length(draft_id)+octet_length(item_id)+octet_length(meal_id)+octet_length(meal_item_id)),0) FROM entry_item_commits WHERE user_id=?',
+            ):
+                if connection.execute(query, (user_id,)).fetchone()[0] > max_bytes:
+                    raise ValueError('Entry task source exceeds size limit')
+            append(b'{"drafts":[')
+            first = True
+            for row in connection.execute(
+                "SELECT id,version,expires_at,created_at,updated_at,octet_length(payload_json) AS size FROM record_drafts WHERE user_id=? AND kind='smart_entry' ORDER BY id", (user_id,)):
+                if row['size'] > max_bytes:
+                    raise ValueError('Entry task body exceeds size limit')
+                item = _fields(row, ('id', 'version', 'expires_at', 'created_at', 'updated_at'))
+                body = connection.execute('SELECT payload_json FROM record_drafts WHERE id=? AND user_id=?', (row['id'], user_id)).fetchone()[0]
+                item['payload'] = _business(json.loads(body))
+                append((b'' if first else b',') + json.dumps(item, ensure_ascii=False, allow_nan=False).encode('utf-8'))
+                first = False
+            for section, query in (
+                ('budgets', '''SELECT b.task_id,b.call_limit,b.token_limit,
+                    COALESCE(SUM(CASE WHEN o.usage_known IS NULL THEN 0 WHEN o.usage_known=1 THEN o.actual_calls ELSE o.calls END),0) AS spent_calls,
+                    COALESCE(SUM(CASE WHEN o.usage_known IS NULL THEN 0 WHEN o.usage_known=1 THEN o.actual_tokens ELSE o.tokens END),0) AS spent_tokens,
+                    COALESCE(SUM(CASE WHEN o.usage_known IS NULL THEN o.calls ELSE 0 END),0) AS reserved_calls,
+                    COALESCE(SUM(CASE WHEN o.usage_known IS NULL THEN o.tokens ELSE 0 END),0) AS reserved_tokens
+                    FROM task_budgets b LEFT JOIN task_budget_operations o ON b.user_id=o.user_id AND b.task_id=o.task_id
+                    WHERE b.user_id=? GROUP BY b.task_id,b.call_limit,b.token_limit ORDER BY b.task_id'''),
+                ('commits', 'SELECT draft_id,item_id,item_revision,meal_id,meal_item_id,created_at FROM entry_item_commits WHERE user_id=? ORDER BY draft_id,item_id,item_revision'),
+            ):
+                append(b'],"' + section.encode() + b'":[')
                 first = True
-                for row in connection.execute(
-                    "SELECT id,version,expires_at,created_at,updated_at,octet_length(payload_json) AS size FROM record_drafts WHERE user_id=? AND kind='smart_entry' ORDER BY id", (user_id,)):
-                    if row['size'] > max_bytes:
-                        raise ValueError('Entry task body exceeds size limit')
-                    item = _fields(row, ('id', 'version', 'expires_at', 'created_at', 'updated_at'))
-                    body = connection.execute('SELECT payload_json FROM record_drafts WHERE id=? AND user_id=?', (row['id'], user_id)).fetchone()[0]
-                    item['payload'] = _business(json.loads(body))
-                    append((b'' if first else b',') + json.dumps(item, ensure_ascii=False, allow_nan=False).encode('utf-8'))
+                for row in connection.execute(query, (user_id,)):
+                    append((b'' if first else b',') + json.dumps(dict(row), ensure_ascii=False, allow_nan=False).encode('utf-8'))
                     first = False
-                for section, query in (
-                    ('budgets', '''SELECT b.task_id,b.call_limit,b.token_limit,
-                        COALESCE(SUM(CASE WHEN o.usage_known IS NULL THEN 0 WHEN o.usage_known=1 THEN o.actual_calls ELSE o.calls END),0) AS spent_calls,
-                        COALESCE(SUM(CASE WHEN o.usage_known IS NULL THEN 0 WHEN o.usage_known=1 THEN o.actual_tokens ELSE o.tokens END),0) AS spent_tokens,
-                        COALESCE(SUM(CASE WHEN o.usage_known IS NULL THEN o.calls ELSE 0 END),0) AS reserved_calls,
-                        COALESCE(SUM(CASE WHEN o.usage_known IS NULL THEN o.tokens ELSE 0 END),0) AS reserved_tokens
-                        FROM task_budgets b LEFT JOIN task_budget_operations o ON b.user_id=o.user_id AND b.task_id=o.task_id
-                        WHERE b.user_id=? GROUP BY b.task_id,b.call_limit,b.token_limit ORDER BY b.task_id'''),
-                    ('commits', 'SELECT draft_id,item_id,item_revision,meal_id,meal_item_id,created_at FROM entry_item_commits WHERE user_id=? ORDER BY draft_id,item_id,item_revision'),
-                ):
-                    append(b'],"' + section.encode() + b'":[')
-                    first = True
-                    for row in connection.execute(query, (user_id,)):
-                        append((b'' if first else b',') + json.dumps(dict(row), ensure_ascii=False, allow_nan=False).encode('utf-8'))
-                        first = False
-                append(b']}\n')
-            finally:
-                connection.rollback()
+            append(b']}\n')
         return bytes(output)

@@ -225,7 +225,7 @@ def _run_postgres_variant(
     from backend.rag import ingest as ingest_mod, retriever as retriever_mod
 
     schema = f"rag_eval_{uuid4().hex[:10]}"
-    db = PostgresDatabase(database_url, schema=schema)
+    db = PostgresDatabase(database_url, schema=schema, enforce_rls=False)
     db.create_schema()
     ensure_database_ready(db)
     provider = HashingEmbeddingProvider()

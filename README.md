@@ -195,3 +195,31 @@ Also retain the deployment key and other user files required by your recovery pr
 ## Safety
 
 FitLife provides general lifestyle information, not medical diagnosis, treatment, rehabilitation or disease-specific diet advice. Safety screening is a conservative rule-based baseline, not a clinically validated classifier. Urgent symptoms or immediate danger need appropriate professional or emergency help.
+
+
+### PostgreSQL runtime isolation
+
+Set `DATABASE_URL` to an independent LOGIN (for example
+`postgresql://fitlife_runtime:REPLACE_ME@postgres:5432/fitlife`) and
+`DATABASE_ADMIN_URL` to the explicit maintenance account for that same target.
+Use locally generated passwords; URL encode special characters. Keep these values
+in local deployment configuration, outside Git. The existing encryption key and
+data directory must match the retained data. Back up retained data before migration.
+
+`docker compose up --build` runs the maintenance service first: migration 18,
+creation of a new low privilege LOGIN if absent, grant of the `fitlife_app` group,
+and startup imports/index preparation. Existing passwords are never changed.
+The backend receives only the runtime DSN and starts after maintenance succeeds.
+For native deployment run `.venv\Scripts\python.exe -m
+backend.infrastructure.postgres.bootstrap` with both DSNs before starting the web
+process with only the runtime DSN. `DATABASE_ENFORCE_RLS=true` is the default;
+privileged runtime credentials fail closed. Ordinary requests check readiness and
+never migrate or borrow the maintenance connection. Explicit import/index CLIs
+use `DATABASE_ADMIN_URL` (or their explicit `--database-url` maintenance argument).
+
+RLS isolates verified account identities against missing owner filters, cross-account
+access, and pooled connection leaks. Anonymous chat/coach requests use a private,
+server-generated request capability; old anonymous rows stay available only to
+maintenance. This does not defend against arbitrary SQL clients that control the
+identity GUC themselves. Synthetic evaluation schemas may explicitly use admin
+mode; they do not constitute an RLS runtime proof.

@@ -30,7 +30,7 @@ def _database(root=None):
     from backend.infrastructure.postgres.database import PostgresDatabase
 
     settings = get_settings()
-    return PostgresDatabase(settings.database_url, schema=settings.database_schema)
+    return PostgresDatabase(settings.database_url, schema=settings.database_schema, enforce_rls=settings.database_enforce_rls)
 
 
 def seed_plan_constraints(root, user_id, seed, *, database=None):

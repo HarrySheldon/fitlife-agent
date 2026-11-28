@@ -22,6 +22,8 @@ TEST_DATABASE_URL = os.environ.get(
 @pytest.fixture(scope="session", autouse=True)
 def _ensure_test_database():
     os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+    os.environ["DATABASE_ADMIN_URL"] = TEST_DATABASE_URL
+    os.environ["DATABASE_ENFORCE_RLS"] = "false"
     os.environ.pop("DATABASE_SCHEMA", None)
     get_settings.cache_clear()
     db = PostgresDatabase(TEST_DATABASE_URL)
@@ -70,6 +72,8 @@ def _truncate_public_tables(database: PostgresDatabase) -> None:
 @pytest.fixture(autouse=True)
 def _isolate_test_state(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
+    monkeypatch.setenv("DATABASE_ADMIN_URL", TEST_DATABASE_URL)
+    monkeypatch.setenv("DATABASE_ENFORCE_RLS", "false")
     monkeypatch.delenv("DATABASE_SCHEMA", raising=False)
     get_settings.cache_clear()
     monkeypatch.setattr(evaluation, "data_path", lambda name: tmp_path / name)

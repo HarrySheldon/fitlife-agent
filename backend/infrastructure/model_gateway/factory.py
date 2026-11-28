@@ -100,7 +100,7 @@ def resolve_user_model_gateway(
 ) -> ConfigurableModelGateway:
     settings = settings or get_settings()
     repository = repository or PostgresModelConnectionRepository(
-        PostgresDatabase(settings.database_url, schema=settings.database_schema),
+        PostgresDatabase(settings.database_url, schema=settings.database_schema, enforce_rls=settings.database_enforce_rls),
         settings.data_dir,
     )
     connection = repository.get(user_id)

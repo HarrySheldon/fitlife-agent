@@ -121,6 +121,8 @@ class Settings(BaseSettings):
     seed_dir: Path = BACKEND_ROOT / "data"
     database_url: str = "postgresql://fitlife:fitlife@127.0.0.1:5432/fitlife"
     database_schema: str | None = None
+    database_admin_url: str | None = None
+    database_enforce_rls: bool = True
     knowledge_base_dir: Path = BACKEND_ROOT / "knowledge_base"
 
     model_config = SettingsConfigDict(

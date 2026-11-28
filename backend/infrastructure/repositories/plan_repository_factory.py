@@ -119,7 +119,7 @@ def _database(settings):
     one database and serving another.
     """
     from backend.infrastructure.postgres.database import PostgresDatabase
-    return PostgresDatabase(settings.database_url, schema=settings.database_schema)
+    return PostgresDatabase(settings.database_url, schema=settings.database_schema, enforce_rls=settings.database_enforce_rls)
 
 
 def _postgres_repository(database):

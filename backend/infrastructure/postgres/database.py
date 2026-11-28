@@ -4,6 +4,7 @@ import atexit
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
 from threading import Lock
 from typing import Any
 
@@ -21,8 +22,42 @@ from backend.infrastructure.postgres.errors import (
 _SCHEMA_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 _DOLLAR_TAG_RE = re.compile(r"\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$")
 
-_POOLS: dict[tuple[str, str], ConnectionPool] = {}
+_POOLS: dict[tuple, ConnectionPool] = {}
 _POOLS_GUARD = Lock()
+
+
+current_rls_user_id: ContextVar[str | None] = ContextVar("rls_user_id", default=None)
+current_rls_anonymous_id: ContextVar[str | None] = ContextVar("rls_anonymous_id", default=None)
+
+
+@contextmanager
+def rls_user_scope(user_id: str | None) -> Iterator[None]:
+    token = current_rls_user_id.set(user_id)
+    guest = current_rls_anonymous_id.set(None)
+    try:
+        yield
+    finally:
+        current_rls_anonymous_id.reset(guest)
+        current_rls_user_id.reset(token)
+
+
+@contextmanager
+def rls_anonymous_scope(capability: str) -> Iterator[None]:
+    with rls_user_scope(None):
+        token = current_rls_anonymous_id.set(capability)
+        try:
+            yield
+        finally:
+            current_rls_anonymous_id.reset(token)
+
+
+@contextmanager
+def rls_system_scope(database: PostgresDatabase) -> Iterator[PostgresDatabase]:
+    """Maintenance must explicitly receive a separately configured admin database."""
+    if database.enforce_rls:
+        raise DatabaseOperationalError("System scope requires an explicit maintenance connection")
+    with rls_user_scope(None):
+        yield database
 
 
 def _validate_schema(schema: str | None) -> str | None:
@@ -296,8 +331,8 @@ def _configure_pool_connection(schema: str | None) -> dict[str, Any]:
     return kwargs
 
 
-def _pool_for(dsn: str, schema: str | None, *, min_size: int, max_size: int) -> ConnectionPool:
-    key = (dsn, schema or "public")
+def _pool_for(dsn: str, schema: str | None, *, min_size: int, max_size: int, enforce_rls: bool) -> ConnectionPool:
+    key = (dsn, schema or "public", enforce_rls, min_size, max_size)
     with _POOLS_GUARD:
         pool = _POOLS.get(key)
         if pool is None or pool.closed:
@@ -338,6 +373,7 @@ class PostgresDatabase:
         schema: str | None = None,
         min_size: int = 1,
         max_size: int = 10,
+        enforce_rls: bool | None = None,
     ) -> None:
         if not dsn or not isinstance(dsn, str):
             raise ValueError("PostgreSQL DSN must be a non-empty string")
@@ -345,6 +381,10 @@ class PostgresDatabase:
         self.schema = _validate_schema(schema)
         self.min_size = min_size
         self.max_size = max_size
+        if enforce_rls is None:
+            from backend.config import get_settings
+            enforce_rls = get_settings().database_enforce_rls
+        self.enforce_rls = enforce_rls
 
     @property
     def target_schema(self) -> str:
@@ -356,37 +396,76 @@ class PostgresDatabase:
             self.schema,
             min_size=self.min_size,
             max_size=self.max_size,
+            enforce_rls=self.enforce_rls,
         )
 
+    def _validate_runtime(self, raw: psycopg.Connection[Any]) -> None:
+        if not self.enforce_rls:
+            return
+        unsafe = raw.execute("""
+            WITH RECURSIVE reachable(oid) AS (
+                SELECT oid FROM pg_roles WHERE rolname IN (session_user, current_user)
+                UNION SELECT m.roleid FROM pg_auth_members m JOIN reachable r ON m.member=r.oid
+            )
+            SELECT EXISTS (
+                SELECT 1 FROM pg_roles r JOIN reachable p ON p.oid=r.oid
+                WHERE r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication
+                OR r.rolname IN ('pg_read_server_files','pg_write_server_files','pg_execute_server_program')
+                OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                           WHERE c.relowner=r.oid AND n.nspname=current_schema() AND c.relkind IN ('r','p'))
+                OR EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspowner=r.oid AND n.nspname=current_schema())
+                OR EXISTS (SELECT 1 FROM pg_database d WHERE d.datdba=r.oid AND d.datname=current_database())
+            )
+        """).fetchone()[0]
+        if unsafe:
+            raise DatabaseOperationalError("Unsafe PostgreSQL runtime role; configure a separate low privilege LOGIN")
+
     @contextmanager
-    def connection(self) -> Iterator[PostgresConnection]:
+    def _scoped_connection(self, *, transaction, snapshot=False):
         try:
             with self._pool().connection() as raw:
-                if self.schema is not None and raw.info.transaction_status == pq.TransactionStatus.IDLE:
-                    raw.execute(f'SET search_path TO "{self.schema}", public')
-                wrapper = PostgresConnection(raw, in_transaction=False)
                 try:
-                    yield wrapper
+                    raw.execute(f'SET search_path TO "{self.target_schema}", public')
+                    self._validate_runtime(raw)
+                    raw.execute('RESET ROLE')
+                    if self.enforce_rls or transaction:
+                        with raw.transaction():
+                            if snapshot:
+                                raw.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                            raw.execute("SELECT set_config('app.rls_user_id', %s, true), set_config('app.rls_anonymous_id', %s, true)",
+                                        (current_rls_user_id.get() or '', current_rls_anonymous_id.get() or ''))
+                            yield PostgresConnection(raw, in_transaction=True)
+                    else:
+                        yield PostgresConnection(raw, in_transaction=False)
                 finally:
                     if raw.info.transaction_status != pq.TransactionStatus.IDLE:
                         raw.rollback()
+                    raw.execute('RESET ROLE')
+                    raw.execute("SELECT set_config('app.rls_user_id', '', false), set_config('app.rls_anonymous_id', '', false)")
         except DatabaseError:
             raise
         except psycopg.Error as error:
             raise _wrap_psycopg_error(error) from error
 
     @contextmanager
-    def transaction(self) -> Iterator[PostgresConnection]:
-        try:
-            with self._pool().connection() as raw:
-                if self.schema is not None and raw.info.transaction_status == pq.TransactionStatus.IDLE:
-                    raw.execute(f'SET search_path TO "{self.schema}", public')
-                with raw.transaction():
-                    yield PostgresConnection(raw, in_transaction=True)
-        except DatabaseError:
-            raise
-        except psycopg.Error as error:
-            raise _wrap_psycopg_error(error) from error
+    def connection(self):
+        with self._scoped_connection(transaction=False) as connection:
+            yield connection
+
+    @contextmanager
+    def transaction(self):
+        with self._scoped_connection(transaction=True) as connection:
+            yield connection
+
+    @contextmanager
+    def snapshot(self):
+        with self._scoped_connection(transaction=True, snapshot=True) as connection:
+            yield connection
+
+    @contextmanager
+    def user_transaction(self, user_id: str) -> Iterator[PostgresConnection]:
+        with rls_user_scope(user_id), self.transaction() as connection:
+            yield connection
 
     def ping(self) -> bool:
         with self.connection() as conn:
@@ -410,7 +489,7 @@ class PostgresDatabase:
     def drop_schema(self) -> None:
         if self.schema is None:
             return
-        key = (self.dsn, self.schema)
+        key = (self.dsn, self.schema or "public", self.enforce_rls, self.min_size, self.max_size)
         with _POOLS_GUARD:
             pool = _POOLS.pop(key, None)
         if pool is not None:
@@ -418,6 +497,6 @@ class PostgresDatabase:
                 pool.close()
             except Exception:
                 pass
-        admin_db = PostgresDatabase(self.dsn)
+        admin_db = PostgresDatabase(self.dsn, enforce_rls=self.enforce_rls)
         with admin_db.connection() as conn:
             conn.execute(f'DROP SCHEMA IF EXISTS "{self.schema}" CASCADE')

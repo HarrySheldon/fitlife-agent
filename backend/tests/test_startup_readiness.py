@@ -99,6 +99,8 @@ def test_recoverable_legacy_failure_serves_degraded_readiness(
     monkeypatch.setenv("DATABASE_SCHEMA", database.target_schema)
     get_settings.cache_clear()
     try:
+        # Deployment maintenance prepares data before the read-only runtime starts.
+        startup.run_startup(database, data_dir)
         with TestClient(create_app()) as client:
             response = client.get("/health/ready")
         assert response.status_code == 200

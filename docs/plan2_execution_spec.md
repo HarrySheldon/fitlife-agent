@@ -6,7 +6,7 @@
 - 阶段 2.1 改动前回归覆盖 context_builder、context_policy、decision_gateway、model_protocol_adapters、otel_telemetry、task_evaluation/test_unified_coach，实际结果 **47 passed in 43.10s**，未调用真实模型。
 - **阶段 2.4 安全修订已获用户确认**。运行期使用独立低权限应用连接，迁移/维护使用独立管理员连接；删除基于会话变量的 bypass 条件。测试库角色查询证实原角色具有 superuser/BYPASSRLS 属性，事务内可自行设置 `app.rls_bypass`，因此该变量不得作为管理员授权凭证。
 - 本期保护目标为可信请求身份上下文中的跨用户访问、漏写用户过滤条件及连接池身份残留。租户身份由已验证请求设置，绑定显式事务并在结束后清理。数据库应用连接须拒绝 superuser、BYPASSRLS 或可恢复管理员角色的配置。
-- 持有任意 SQL 会话控制权者可以自行设置 `app.current_user_id`。本期验收按上述可信上下文边界执行；数据库可验证的不可伪造身份绑定属于后续独立扩展。
+- 持有任意 SQL 会话控制权者可以自行设置 `app.rls_user_id`。本期验收按上述可信上下文边界执行；数据库可验证的不可伪造身份绑定属于后续独立扩展。
 - 执行前审查结束时尚未安装依赖、提交或迁移数据库。用户确认的 RLS 修订已写入下文阶段 2.4，实际实施状态见执行进度。
 
 ## 执行进度
@@ -14,7 +14,7 @@
 - [x] 2.1 原生多轮协议、稳定前缀和状态栏（实现、规格复审、质量复审通过，最终相关回归 191 passed / 1 skipped）。
 - [x] 2.2 MCP 与工具、Skill、Prompt 工程化（实现、规格及质量复审通过；扩大回归 313 passed / 1 skipped，最终关联复验 50 passed）。
 - [x] 2.3 主备路由、独立审查与结构化健康记忆（规格及质量复审 PASS，最终相关独立复验 145 passed）。
-- [ ] 2.4 Redis 后端与修订后的 RLS 租户隔离（Redis 子任务已验证收口，RLS 待实施）。
+- [x] 2.4 Redis 后端与修订后的 RLS 租户隔离（两部分规格及质量复审均 PASS；独立 RLS 15 项及 Redis 21 项通过）。
 - [ ] 2.5 配对评估、全量回归与报告冻结。
 
 ### 2.1 实施中验证记录
@@ -65,6 +65,16 @@
 - Lua 最终写序修补前关联回归 99 passed；修补后 Redis 专项 17 passed。主会话独立相关组 **100 passed，8.52 秒**；计划入口补接后增加四项真实 runner 共享限流/配置冻结/binding/故障零模型请求回归。后续健康约束修补完成后，主会话将最终 Redis 21 项与计划相关测试合跑，**81 passed，78.99 秒，exit 0**。
 - Redis 源码、生产 runner 和最后配置增量均经规格及质量复审 PASS。主会话独立验证 Compose 默认三服务、启用 profile 四服务，以及选定合成参数和 JSON policy 正确透传；不打印密钥或完整配置、不启动正式 stack。`git diff --check` 通过。上述为专项和配置验收，全项目/完整部署结果仍留待 2.5，不将 Mock 或缓存组件存在当作真实速度收益。
 - 日志 `.tmp/plan2-redis-tests.log`、`.tmp/plan2-redis-root-verification.log`、`.tmp/plan2-drift-and-redis-root-verification.log`。为分离风险，2.4 按 Redis 与 RLS 两个可审查提交推进；本记录不表示 RLS 已落地。
+
+### 2.4 RLS 子任务记录（2026-11-29）
+
+- Migration 18 对用户私有表及全部父链子表启用 ENABLE/FORCE RLS，Migration 1–17 checksum 保持不变。逐表审计修正原预备清单：`entry_interaction_commands` 通过 draft 归属，`plan_task_receipts` 直接按 user_id 归属；`plan_import_state` 是运行期只读的全局维护凭证，不伪造用户字段。`records_v2_migration_guard` 在 Migration 2 后已不存在。
+- 默认启用 RLS，运行连接使用独立低权限 LOGIN，维护连接使用显式 `DATABASE_ADMIN_URL`。每次连接检查 session_user/current_user 及可达角色，拒绝 superuser、BYPASSRLS、schema/table owner 和可提权配置。`fitlife_app` 仅为无登录权限组；不能用管理员 SET ROLE 代替独立运行登录，也没有 GUC bypass。
+- 运行连接在显式事务中绑定 transaction-local 身份，成功、回滚、异常及归还池均复位 role 与身份。HTTP 从已验证令牌绑定上下文，Coach 真实线程显式传播可信 owner，SSE 保留继承上下文。匿名聊天使用私有请求 capability 隔离运行记录，不进入公共结果、事件、检查点或模型上下文。导出/备份保留 repeatable-read/read-only 快照。
+- 新增显式 bootstrap；Compose 先完成维护再启动后端，后端不接收管理员 DSN。一键启动脚本在凭据缺失/占位/相同时提前失败；显式导入、目录、RAG、备份等维护入口相应分流。没有修改真实 `.env`、密钥或正式数据库，没有执行正式部署。现在默认 Compose 为四服务（含一次性 maintenance），启用可选 Redis 后五服务。
+- 实现关联回归 91 passed，最终补充回归 31 passed；两组有重叠，不累计。主会话独立验证全部 RLS 专项 **15 passed**；首轮混组中 Redis 因漏传测试专用变量跳过，补齐后独立 Redis 专项 **21 passed，6.82 秒**。Compose 合成配置独立验证维护顺序、后端无管理员 DSN及可选 Redis 通过。规格、质量独立审查均 PASS，`git diff --check` 通过。
+- 前端 build 通过；首次全量 356 passed / 1 failed（进展页仍加载时超过本地化断言等待时间），未改源码或断言，缩小组 40 passed，再次完整运行 **58 文件、357 passed，214.60 秒**。保留首次失败，不宣称已消除所有加载时序波动。红队最新 30/30 拦截、0/14 误拒。依赖检查无冲突。
+- 日志在忽略目录 `.tmp/plan2-rls-*.log`、`.tmp/plan2-final-frontend-*.log`、`.tmp/plan2-final-redteam.log`。合成评估明确使用隔离 schema 的管理员模式，不作为 RLS 证明；任意 SQL 会话控制者自行修改身份 GUC 仍在本期保护范围之外。全后端及配对评估留待 2.5，不把专项结果写成全项目通过。
 
 ## 0. 执行上下文与硬性约束（必读）
 
@@ -291,36 +301,36 @@
      2. `backend/infrastructure/postgres/database.py` 中连接池的 `connection()` 默认是 `autocommit=True`，而 `SET LOCAL` 只在显式事务内生效并在事务结束自动重置（避免连接池脏状态串租户）。因此必须确保 RLS 激活永远绑定在显式事务内，且 `finally` 自动回滚/结束事务复位角色与 GUC。
    - **表分类清单（精确对照 `backend/infrastructure/postgres/schema.py`）**：
      - **A 类 — 直接含 `user_id` 的用户私有业务表（启用 `ENABLE` + `FORCE ROW LEVEL SECURITY`）**：
-       `user_profile_versions`, `overall_goal_versions`, `daily_target_versions`, `daily_logs`, `catalog_favorites`, `catalog_usage`, `record_drafts`, `meals`, `training_sessions`, `idempotency_keys`, `task_budgets`, `task_budget_operations`, `entry_interaction_commands`, `entry_item_commits`, `coach_conversations`, `coach_turns`, `coach_messages`, `plan_adjustment_sessions`, `plans`, `plan_heads`, `plan_drafts`, `plan_activation_receipts`, `plan_import_state`, `profile_safety_versions`, `body_measurements`, `user_training_context`, `plan_cycles`, `plan_days`, `weekly_automation_runs`, `user_preferences`, `model_connections`, `agent_runs`, `user_health_memories`。
+       `user_profile_versions`, `overall_goal_versions`, `daily_target_versions`, `daily_logs`, `catalog_favorites`, `catalog_usage`, `record_drafts`, `meals`, `training_sessions`, `idempotency_keys`, `task_budgets`, `task_budget_operations`, `entry_item_commits`, `coach_conversations`, `coach_turns`, `coach_messages`, `plan_adjustment_sessions`, `plans`, `plan_heads`, `plan_drafts`, `plan_activation_receipts`, `profile_safety_versions`, `body_measurements`, `user_training_context`, `plan_cycles`, `plan_days`, `weekly_automation_runs`, `user_preferences`, `model_connections`, `agent_runs`, `user_health_memories`, `plan_task_receipts`。
        - Policy 模板（按 `schema.py` 核实每张表确有 `user_id` 列）：
          ```sql
          USING (
-           user_id = NULLIF(current_setting('app.current_user_id', true), '')
+           user_id = NULLIF(current_setting('app.rls_user_id', true), '')
          )
          WITH CHECK (
-           user_id = NULLIF(current_setting('app.current_user_id', true), '')
+           user_id = NULLIF(current_setting('app.rls_user_id', true), '')
          )
          ```
          （注：`agent_runs` 中若存在允许匿名 `user_id IS NULL` 的单测路径，需精确核对后再决定匿名语义，绝不允许任意已认证用户跨读非空 `user_id`。）
      - **B 类 — 通过父表外键归属用户的子表（执行前逐表核对 `schema.py` 列定义，用 `EXISTS (...)` 子查询关联父表 `user_id`）**：
-       `meal_items` (`meals`), `strength_exercises` (`training_sessions`), `strength_sets` (`strength_exercises -> training_sessions`), `cardio_items` (`training_sessions`), `agent_run_events` (`agent_runs`), `agent_checkpoints` (`agent_runs`), `plan_task_permissions`, `plan_repair_rounds`, `plan_candidate_submissions`, `plan_task_receipts`。
+       `meal_items` (`meals`), `strength_exercises` (`training_sessions`), `strength_sets` (`strength_exercises -> training_sessions`), `cardio_items` (`training_sessions`), `agent_run_events` (`agent_runs`), `agent_checkpoints` (`agent_runs`), `plan_task_permissions`、`plan_repair_rounds`、`plan_candidate_submissions` (`plan_adjustment_sessions`)，以及 `entry_interaction_commands` (`record_drafts`)。关联列与父表同名时必须限定外层表名。
      - **C 类 — 公共/认证/系统表（不加租户行级阻断，保留最小权限）**：
-       `users`、`food_catalog`、`exercise_catalog`、`catalog_aliases`、`catalog_imports`、`catalog_search`、`rag_index_releases`、`rag_chunks`、`rag_active_pointer`、`data_migrations`、`records_v2_migration_guard`、`schema_migrations`。
+       `users`、`food_catalog`、`exercise_catalog`、`catalog_aliases`、`catalog_imports`、`catalog_search`、`rag_index_releases`、`rag_chunks`、`rag_active_pointer`、`data_migrations`、`schema_migrations`。`plan_import_state` 为全局维护凭证：ENABLE/FORCE RLS，运行角色仅有 SELECT policy/权限，写入仅由维护连接进行。旧 `records_v2_migration_guard` 在 Migration 2 后不存在。
    - **Migration 实现**：
      - 在 `backend/infrastructure/postgres/schema.py` 新增 **`Migration(version=18, name="postgres_row_level_security")`**，幂等创建 `fitlife_app` 角色、授权当前 schema（动态使用 `current_schema()` 以兼容测试隔离 schema `eval_*` / `rag_eval_*`）、并为 A/B 类表开启 `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` + `CREATE POLICY`。
    - **`database.py` 与请求上下文集成**：
-     - 在 `backend/infrastructure/postgres/database.py` 新增 `ContextVar`（`current_rls_user_id`）与上下文管理器 `rls_user_scope(user_id)`、`rls_system_scope()`，以及 `PostgresDatabase.user_transaction(user_id)` / `enforce_rls` 选项：
-       - 应用连接的 `transaction()` 及用户作用域 `connection()` 在显式事务内设置 `app.current_user_id`；缺少身份时私有表默认不可见。事务结束复位身份。运行期按独立配置验证低权限连接，迁移和维护走独立管理员连接及显式入口。
+     - 在 `backend/infrastructure/postgres/database.py` 新增 `ContextVar`（`current_rls_user_id`）与上下文管理器 `rls_user_scope(user_id)`、`rls_system_scope(admin_database)`，以及 `PostgresDatabase.user_transaction(user_id)` / `enforce_rls` 选项。这些是内部可信身份绑定入口；生产仓库不得从外部参数重绑定已验证请求身份：
+       - 应用连接的 `transaction()` 及 `connection()` 在显式事务内设置 `app.rls_user_id`；缺少身份时私有表默认不可见。匿名请求另用私有 `app.rls_anonymous_id` 隔离 nullable owner 运行记录。事务结束复位身份。运行期按独立配置验证低权限连接，迁移和维护走独立管理员连接及显式入口。
        - 认证后的请求绑定 `rls_user_scope(user_id)` 并在结束时 reset，后台任务显式传播可信身份。登录注册和公开读取须核对必要权限，禁止自动回退管理员连接。后台清理及测试清表仅在显式管理员路径执行。
    - **关键测试**：
      - 新建 `backend/tests/test_postgres_rls_and_redis.py`：
        1. **可信身份下直连 SQL 隔离测试**：独立低权限连接绑定 `user-a`，执行对 `user-b` 的查询返回 0 行；跨用户 INSERT/更改归属触发 RLS 拒绝，跨用户 UPDATE/DELETE 影响 0 行。未绑定身份返回 0 行。尝试设置旧 `app.rls_bypass=on` 仍不得扩大可见范围。验收另包含真实 HTTP 入口和异步任务身份传递。
        2. 子表（`meal_items`, `agent_run_events`）跨租户直查同样返回 **0 行**。
-       3. 连接池归还复用不泄漏上一请求的 `app.current_user_id` 或 `ROLE`。
+       3. 连接池归还复用不泄漏上一请求的 `app.rls_user_id`、`app.rls_anonymous_id` 或 `ROLE`。
        4. `RedisTaskResultCache` 与 `RedisRateLimiter` 测试（验证 `authorize()` 先于读取、拒绝 `None`、窗口限流 429 与并发 lease 释放）。
 
 ### 避坑要点
-- 测试环境会动态创建独立 schema（如 `eval_xxx`、`test_xxx`），`Migration(version=18)` 中给 `fitlife_app` 授权必须用 `EXECUTE format('GRANT USAGE ON SCHEMA %I TO fitlife_app', current_schema())` 及 `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ...`，绝不能写死 `public`。
+- 测试环境会动态创建独立 schema（如 `eval_xxx`、`test_xxx`），`Migration(version=18)` 中给 `fitlife_app` 授权必须针对 `current_schema()`，绝不能写死 `public`。仅向已审计表授予必要操作；公共、认证及维护凭证分别授予所需权限，不批量授予全部表 DML。
 - `conftest.py` 的 `_truncate_public_tables` 使用管理员连接，不得受 `fitlife_app` 限制影响。
 
 ### 验收标准与测试

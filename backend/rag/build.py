@@ -22,8 +22,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     settings = get_settings()
     database = PostgresDatabase(
-        args.database_url or settings.database_url,
+        args.database_url or settings.database_admin_url,
         schema=args.schema or settings.database_schema,
+        enforce_rls=False,
     )
     ensure_database_ready(database)
     provider = build_embedding_provider(settings=settings)

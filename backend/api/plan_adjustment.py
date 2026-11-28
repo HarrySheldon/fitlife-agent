@@ -227,7 +227,7 @@ def _runner(settings):
     The domains come from the task row, not from the request text, so a task that
     was granted training only cannot widen itself by describing a diet.
     """
-    database = PostgresDatabase(settings.database_url, schema=settings.database_schema)
+    database = PostgresDatabase(settings.database_url, schema=settings.database_schema, enforce_rls=settings.database_enforce_rls)
     identities = PostgresIdentityRepository(database, settings.data_dir)
     preferences_repo = PostgresUserPreferencesRepository(database, settings.data_dir)
     # Freeze deployment policy at composition, share admission across rounds,

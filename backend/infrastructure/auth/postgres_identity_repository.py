@@ -19,7 +19,6 @@ from backend.infrastructure.auth.file_identity_repository import (
     normalize_username,
     verify_password,
 )
-from backend.infrastructure.migration.legacy_account_state import LegacyAccountStateMigrator
 from backend.infrastructure.postgres.database import PostgresDatabase
 from backend.infrastructure.postgres.runtime import ensure_database_ready
 from backend.schemas import AuthenticatedUser
@@ -45,8 +44,6 @@ class PostgresIdentityRepository:
 
     def _prepare(self) -> None:
         ensure_database_ready(self.database)
-        if self.data_dir is not None and (self.data_dir / "users.json").is_file():
-            LegacyAccountStateMigrator(self.database, self.data_dir).migrate()
 
     def register(
         self,
