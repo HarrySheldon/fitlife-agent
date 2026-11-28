@@ -35,6 +35,28 @@ PIP_DEFAULT_TIMEOUT=120
 PIP_RETRIES=5
 ```
 
+## Optional Redis runtime backends
+
+The default `memory` rate limiter and task cache do not start Redis or require its
+image to be pulled. The Redis service is available through the optional `redis`
+Compose profile.
+
+To use Redis, set the desired backend selectors in your untracked `.env`:
+
+~~~env
+RATE_LIMITER_BACKEND=redis
+TASK_CACHE_BACKEND=redis
+REDIS_URL=redis://redis:6379/0
+~~~
+
+Start with `docker compose --profile redis up --build -d`, or add
+`COMPOSE_PROFILES=redis` to your local `.env` before using the Windows launcher.
+You can select either backend independently. `TASK_CACHE_ENABLED=true` opens the
+configured cache backend capability, but there is currently no business consumer:
+it does not make plans reuse results automatically or establish a performance gain.
+For a backend running outside Docker, use a reachable Redis URL such as
+`redis://localhost:6379/0` instead.
+
 ## Try the unified coach window
 
 The unified floating coach window (multi-chat, per-chat drafts, sources, collapsed trace, stop

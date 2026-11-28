@@ -14,7 +14,7 @@
 - [x] 2.1 原生多轮协议、稳定前缀和状态栏（实现、规格复审、质量复审通过，最终相关回归 191 passed / 1 skipped）。
 - [x] 2.2 MCP 与工具、Skill、Prompt 工程化（实现、规格及质量复审通过；扩大回归 313 passed / 1 skipped，最终关联复验 50 passed）。
 - [x] 2.3 主备路由、独立审查与结构化健康记忆（规格及质量复审 PASS，最终相关独立复验 145 passed）。
-- [ ] 2.4 Redis 后端与修订后的 RLS 租户隔离。
+- [ ] 2.4 Redis 后端与修订后的 RLS 租户隔离（Redis 子任务已验证收口，RLS 待实施）。
 - [ ] 2.5 配对评估、全量回归与报告冻结。
 
 ### 2.1 实施中验证记录
@@ -54,6 +54,17 @@
 - 健康字段改为比较有效事实，复用相同确定性派生，排除存储 ID、来源记录引用和采集时间等元数据，保留严重度、置信度、来源类型、临床描述、作用域及有效期。未声明或未知的派生依赖沿用任务已澄清信息；明确空列表及独立健康事实增删仍会阻止确认。其他约束字段的比较未放宽，健康来源明确未版本化仍拒绝。
 - 原三个确认失败恢复通过，新增 19 项回归覆盖实际 PostgreSQL 确认事务和必要纯逻辑。首次相关整组 53 passed；partial-reader 边界先 2 failed / 2 passed，再修到新增 19 项及原三项合计 22 passed。规格及质量复审均 PASS。
 - 主会话最终将健康约束、计划 API/服务和 Redis 入口一起独立复验，**81 passed，78.99 秒，exit 0**，`git diff --check` 通过。未移除实际约束变化拒绝，也未将旧失败测试改成期待拒绝。日志 `.tmp/plan2-health-constraint-drift-fix.log`、`.tmp/plan2-drift-and-redis-root-verification.log`。
+
+### 2.4 Redis 子任务记录（2026-11-29）
+
+- 已实现 RedisTaskResultCache 和 RedisRateLimiter；默认仍为 memory，`task_cache_enabled=false`。缓存先授权再访问 Redis，以完整依赖版本键隔离 scope，限制可移植 JSON、容量及 TTL；原子脚本维护索引、失效和最早写入淘汰。限流使用 Redis 服务端时间与 Lua 原子滑动窗口/并发租约，跨客户端共享，故障准入返回受控 503，不静默切回内存；释放故障不覆盖业务结果。
+- 租约默认 3605 秒，以覆盖当前冻结 RuntimePolicy 的 3600 秒上限；正常完成立即释放。进程崩溃后的最坏回收时间约一小时，本实现不宣称快速崩溃恢复。Redis 客户端关闭自动重试，并限制连接/读取超时，避免故障响应被额外重试拖长。
+- 统一工厂和计划调整真实 runner 均接所选后端及冻结 policy，每轮保留独立 task binding；配置缓存键包含后端、Redis URL 和 policy。补齐了计划入口直接创建 Runtime 绕过工厂的接线。结果缓存目前仍没有业务消费路径；提供后端组合接口不等于计划自动复用，亦不构成性能提升证据。
+- Compose 的 Redis 设为可选 `redis` profile，默认内存部署不启动或拉取 Redis；显式 `--profile redis` 或 `COMPOSE_PROFILES=redis` 启用。示例 Redis URL 留空，使容器采用服务名默认地址；README 区分主机与容器地址。补齐本计划已有参数和 JSON policy 的容器透传，避免本地 `.env` 仅参与插值而实际配置被忽略。未修改真实 `.env`。
+- redis-py **7.4.1**，真实隔离 Redis **7.4.12**，测试容器 `fitlife-plan2-redis-test` 仅绑定 `127.0.0.1:16379`；DB15 使用随机 namespace，不清空数据库或其他 scope。CI 添加 Redis 服务，并修复旧安装命令引用不存在的 `backend/requirements.txt`，统一使用根依赖文件。
+- Lua 最终写序修补前关联回归 99 passed；修补后 Redis 专项 17 passed。主会话独立相关组 **100 passed，8.52 秒**；计划入口补接后增加四项真实 runner 共享限流/配置冻结/binding/故障零模型请求回归。后续健康约束修补完成后，主会话将最终 Redis 21 项与计划相关测试合跑，**81 passed，78.99 秒，exit 0**。
+- Redis 源码、生产 runner 和最后配置增量均经规格及质量复审 PASS。主会话独立验证 Compose 默认三服务、启用 profile 四服务，以及选定合成参数和 JSON policy 正确透传；不打印密钥或完整配置、不启动正式 stack。`git diff --check` 通过。上述为专项和配置验收，全项目/完整部署结果仍留待 2.5，不将 Mock 或缓存组件存在当作真实速度收益。
+- 日志 `.tmp/plan2-redis-tests.log`、`.tmp/plan2-redis-root-verification.log`、`.tmp/plan2-drift-and-redis-root-verification.log`。为分离风险，2.4 按 Redis 与 RLS 两个可审查提交推进；本记录不表示 RLS 已落地。
 
 ## 0. 执行上下文与硬性约束（必读）
 

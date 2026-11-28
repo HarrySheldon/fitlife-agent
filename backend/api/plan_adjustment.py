@@ -52,6 +52,8 @@ from backend.application.use_cases.plan_adjustment import (
 )
 from backend.application.ports.plan_repository import legacy_head
 from backend.config import get_settings
+from backend.configuration.resolver import ConfigurationResolver
+from backend.infrastructure.agent_runtime.factory import create_rate_limiter
 from backend.domain.errors import ApplicationError, configuration_error
 from backend.infrastructure.auth.postgres_identity_repository import PostgresIdentityRepository
 from backend.infrastructure.model_gateway.agent_decision_adapter import (
@@ -147,7 +149,7 @@ class CancelRequest(BaseModel):
 
 
 # -- service wiring ------------------------------------------------------
-_SERVICES: dict[str, PlanAdjustmentService] = {}
+_SERVICES: dict[tuple, PlanAdjustmentService] = {}
 
 
 def _disabled() -> ApplicationError:
@@ -228,6 +230,10 @@ def _runner(settings):
     database = PostgresDatabase(settings.database_url, schema=settings.database_schema)
     identities = PostgresIdentityRepository(database, settings.data_dir)
     preferences_repo = PostgresUserPreferencesRepository(database, settings.data_dir)
+    # Freeze deployment policy at composition, share admission across rounds,
+    # and keep each task budget binding on its own runtime instance.
+    resolver = ConfigurationResolver(environment=settings.agent_runtime_policy)
+    limiter = create_rate_limiter(settings)
 
     async def run(session, binding, request: RoundRequest):
         owner = session.owner
@@ -293,6 +299,7 @@ def _runner(settings):
             language=(preferences_repo.get(owner) or UserPreferences()).language,
         )
         runtime = AgentRuntime(
+            resolver=resolver, limiter=limiter,
             task_budget_binding_factory=lambda user, ref: binding)
         try:
             return await runtime.execute(command, workflow)
@@ -308,7 +315,10 @@ def _runner(settings):
 
 def get_plan_adjustment_service() -> PlanAdjustmentService:
     settings = get_settings()
-    key = f'{settings.database_url}|{settings.database_schema or "public"}|{settings.safety_review_mode}|{settings.plan_storage_mode}'
+    key = (settings.database_url, settings.database_schema or "public",
+           settings.safety_review_mode, settings.plan_storage_mode,
+           settings.rate_limiter_backend, settings.redis_url,
+           repr(settings.agent_runtime_policy))
     service = _SERVICES.get(key)
     if service is None:
         service = _build(settings)

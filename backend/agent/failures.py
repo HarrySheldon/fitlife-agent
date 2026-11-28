@@ -56,6 +56,8 @@ def classify_failure(error: Exception, *, stage: str, attempt: int) -> RuntimeFa
         retry_after = float(error.retry_after_ms) / 1000
     if code == "safety_refusal":
         return _failure("SAFETY_REFUSAL", FailureCategory.SAFETY, False, error, stage, attempt, status, retry_after)
+    if code == "agent_admission_unavailable":
+        return _failure("AGENT_ADMISSION_UNAVAILABLE", FailureCategory.TRANSIENT, True, error, stage, attempt, status, retry_after)
     if code == "agent_rate_limited":
         return _failure("AGENT_RATE_LIMITED", FailureCategory.QUOTA, False, error, stage, attempt, status, retry_after)
     if code in ("model_auth_failed", "model_not_found") or getattr(error, "retryable", None) is False:

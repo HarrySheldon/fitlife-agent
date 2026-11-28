@@ -33,6 +33,10 @@ PUBLIC_MESSAGES: dict[str, dict[AppLanguage, str]] = {
         "en-US": "The requested Agent configuration is invalid.",
         "zh-CN": "请求的 Agent 配置无效。",
     },
+    "AGENT_ADMISSION_UNAVAILABLE": {
+        "en-US": "Agent admission is temporarily unavailable. Please try again.",
+        "zh-CN": "Agent 请求接入暂不可用，请稍后重试。",
+    },
     "AGENT_RATE_LIMITED": {
         "en-US": "Too many Agent requests. Please wait and try again.",
         "zh-CN": "Agent 请求过于频繁，请稍后重试。",

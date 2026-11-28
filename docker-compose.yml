@@ -1,4 +1,13 @@
 services:
+  redis:
+    profiles: [redis]
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   postgres:
     image: pgvector/pgvector:pg16
     environment:
@@ -27,6 +36,28 @@ services:
     env_file:
       - .env.example
     environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-memory}
+      TASK_CACHE_BACKEND: ${TASK_CACHE_BACKEND:-memory}
+      TASK_CACHE_ENABLED: ${TASK_CACHE_ENABLED:-false}
+      AGENT_PROTOCOL_MODE: ${AGENT_PROTOCOL_MODE:-auto}
+      CONTEXT_COMPACTION_HIGH_WATERMARK: ${CONTEXT_COMPACTION_HIGH_WATERMARK:-0.80}
+      TOOL_RESULT_SUMMARY_THRESHOLD_CHARS: ${TOOL_RESULT_SUMMARY_THRESHOLD_CHARS:-3200}
+      AGENT_MCP_BRIDGE_ENABLED: ${AGENT_MCP_BRIDGE_ENABLED:-true}
+      AGENT_RUNTIME_POLICY:
+      FALLBACK_MODEL_PROVIDER: ${FALLBACK_MODEL_PROVIDER:-}
+      FALLBACK_MODEL_PROTOCOL: ${FALLBACK_MODEL_PROTOCOL:-chat_completions}
+      FALLBACK_MODEL_BASE_URL: ${FALLBACK_MODEL_BASE_URL:-}
+      FALLBACK_MODEL_API_KEY: ${FALLBACK_MODEL_API_KEY:-}
+      FALLBACK_MODEL_NAME: ${FALLBACK_MODEL_NAME:-}
+      SAFETY_REVIEW_MODE: ${SAFETY_REVIEW_MODE:-off}
+      SAFETY_REVIEW_PROVIDER: ${SAFETY_REVIEW_PROVIDER:-}
+      SAFETY_REVIEW_PROTOCOL: ${SAFETY_REVIEW_PROTOCOL:-chat_completions}
+      SAFETY_REVIEW_BASE_URL: ${SAFETY_REVIEW_BASE_URL:-}
+      SAFETY_REVIEW_API_KEY: ${SAFETY_REVIEW_API_KEY:-}
+      SAFETY_REVIEW_MODEL: ${SAFETY_REVIEW_MODEL:-}
+      MODEL_CIRCUIT_BREAKER_FAILURES: ${MODEL_CIRCUIT_BREAKER_FAILURES:-3}
+      MODEL_CIRCUIT_BREAKER_COOLDOWN_SECONDS: ${MODEL_CIRCUIT_BREAKER_COOLDOWN_SECONDS:-30}
       DATA_DIR: ${DOCKER_DATA_DIR:-/app/data}
       SEED_DIR: /app/backend/data
       DATABASE_URL: ${DATABASE_URL:-postgresql://fitlife:fitlife@postgres:5432/fitlife}

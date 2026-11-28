@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     # decoding it. The flag is recorded so the treatment fingerprint states the
     # absence explicitly instead of reporting it as unknown.
     task_cache_enabled: bool = False
+    redis_url: str | None = Field(default=None, repr=False)
+    rate_limiter_backend: Literal["memory", "redis"] = "memory"
+    task_cache_backend: Literal["memory", "redis"] = "memory"
     agent_runtime_policy: dict[str, object] = Field(default_factory=dict)
     # How the semantic review treats an answer. "off" makes no extra call, which is the
     # default because it costs one provider request per answer. "shadow" records what it
