@@ -19,7 +19,7 @@ def initialize_database() -> None:
 
 
 def ensure_database_ready(database: PostgresDatabase | None = None) -> PostgresDatabase:
-    """Ensure PostgreSQL schema migrations up through v16 are applied before repository I/O."""
+    """Ensure all declared PostgreSQL migrations are applied before repository I/O."""
     db = database or get_database()
     with db.connection() as connection:
         exists_row = connection.execute(

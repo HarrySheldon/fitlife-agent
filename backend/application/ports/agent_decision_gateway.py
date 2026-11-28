@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 from typing import Any, Mapping
 from types import MappingProxyType
@@ -24,6 +24,8 @@ class AgentDecisionResult:
     decision: AgentDecision
     model: str
     usage: dict[str, int]
+    provider: str | None = field(default=None, kw_only=True)
+    fallback_used: bool = field(default=False, kw_only=True)
 
 
 class AgentDecisionGateway(Protocol):

@@ -21,6 +21,7 @@ from backend.domain.user_preferences import UserPreferences
 from backend.infrastructure.auth.file_identity_repository import hash_password
 from backend.infrastructure.auth.postgres_identity_repository import PostgresIdentityRepository
 from backend.infrastructure.migration.legacy_account_state import LegacyAccountStateMigrator
+from backend.infrastructure.postgres.schema import RECORDS_MIGRATIONS
 from backend.infrastructure.postgres.backup import (
     backup_postgres_database,
     verify_backup_file,
@@ -117,7 +118,7 @@ def test_legacy_account_state_migrates_idempotently_preserving_originals_and_cip
     db = make_isolated_pg_db(initialize=False)
     summary_first = run_startup(db, data_dir)
     assert summary_first.status == "ready"
-    assert summary_first.schema_version == 16
+    assert summary_first.schema_version == RECORDS_MIGRATIONS[-1].version
 
     # Original files remain untouched as read-only backup.
     assert (data_dir / "users.json").read_bytes() == users_bytes
@@ -274,13 +275,13 @@ def test_backup_verify_restore_and_cli_manifest(tmp_path, make_isolated_pg_db):
     backup_path = tmp_path / "snapshots" / "snapshot.pg.json"
     created = backup_postgres_database(db, backup_path, prefer_pg_dump=False)
     assert created.integrity_check == "ok"
-    assert created.schema_version == 16
+    assert created.schema_version == RECORDS_MIGRATIONS[-1].version
     assert created.user_count == 1
     assert created.model_connection_count == 1
 
     verified = verify_backup_file(backup_path)
     assert verified.checksum == created.checksum
-    assert verified.schema_version == 16
+    assert verified.schema_version == RECORDS_MIGRATIONS[-1].version
 
     live_verified = verify_postgres_database(db)
     assert live_verified.integrity_check == "ok"
@@ -313,7 +314,7 @@ def test_backup_verify_restore_and_cli_manifest(tmp_path, make_isolated_pg_db):
     )
     output_json = json.loads(proc.stdout)
     assert output_json["integrity_check"] == "ok"
-    assert output_json["schema_version"] == 16
+    assert output_json["schema_version"] == RECORDS_MIGRATIONS[-1].version
     assert output_json["user_count"] == 1
     assert output_json["model_connection_count"] == 1
     assert "SETTINGS_ENCRYPTION_KEY" in output_json["encryption_key_notice"]

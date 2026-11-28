@@ -267,11 +267,22 @@ def _runner(settings):
             specs=PLAN_TOOL_SPECS,
             session=session,
         )
+        from backend.agent.semantic_review import prepare_review_gateway
+        reviewer = (prepare_review_gateway(gateway, settings)
+                    if settings.safety_review_mode != 'off' else gateway)
+        if reviewer is not gateway:
+            from backend.application.ports.model_call_context import current_abort
+            abort = current_abort.get()
+            if abort is not None and callable(getattr(reviewer, 'close', None)):
+                abort.register(reviewer.close)
         class AuthorizedReviewGateway:
-            model = gateway.model
+            model = reviewer.model
+            provider = getattr(reviewer, 'provider', None)
+            review_backend = reviewer
+            review_primary = gateway
             def parse_structured(self, **kwargs):
                 executor.check_access()
-                return gateway.parse_structured(**kwargs)
+                return reviewer.parse_structured(**kwargs)
         session.review_gateway = AuthorizedReviewGateway()
         workflow = UnifiedCoachWorkflow(
             StructuredDecisionAdapter(gateway), executor, session=session,
@@ -283,7 +294,14 @@ def _runner(settings):
         )
         runtime = AgentRuntime(
             task_budget_binding_factory=lambda user, ref: binding)
-        return await runtime.execute(command, workflow)
+        try:
+            return await runtime.execute(command, workflow)
+        finally:
+            if reviewer is not gateway and callable(getattr(reviewer, 'close', None)):
+                try:
+                    reviewer.close()
+                except Exception:
+                    pass
 
     return run
 

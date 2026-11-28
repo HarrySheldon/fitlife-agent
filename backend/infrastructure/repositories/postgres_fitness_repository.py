@@ -59,6 +59,10 @@ class PostgresFitnessRepository:
     def read_profile(self, user_id: str | None = None) -> UserProfile:
         return self.profiles.read_profile(user_id)
 
+    def read_health_memories(self, user_id):
+        from backend.infrastructure.repositories.postgres_health_memory_repository import PostgresHealthMemoryRepository
+        return PostgresHealthMemoryRepository(self.database).list(user_id)
+
     def write_profile(self, profile: UserProfile, user_id: str | None = None) -> None:
         self.profiles.write_profile(profile, user_id)
         self._record_safety(profile, user_id)

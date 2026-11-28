@@ -16,6 +16,9 @@ remaining_model_timeout: ContextVar[Callable[[], float] | None] = ContextVar(
     "remaining_model_timeout", default=None
 )
 model_output_limit: ContextVar[int | None] = ContextVar("model_output_limit", default=None)
+# A fresh mutable record belongs to one Runtime physical attempt. Worker-thread
+# context copies share this record, never a mutable identity on a shared gateway.
+model_call_identity: ContextVar[dict | None] = ContextVar('model_call_identity', default=None)
 
 
 class ModelProtocolFallbackRequired(Exception):

@@ -182,6 +182,7 @@ class PlanConstraints(BaseModel):
     available_equipment: tuple[str, ...] | None = None
     session_minutes: int | None = Field(default=None, gt=0)
     forbidden_exercises: tuple[str, ...] = ()
+    health_memories: tuple[dict, ...] = ()
 
 
 def _digest(payload: Any) -> str:
@@ -395,11 +396,17 @@ def legacy_violations(plan: dict, constraints: PlanConstraints) -> list[Violatio
         "weight_kg": constraints.weight_kg,
         "daily_calorie_target": constraints.daily_calorie_target,
         "allergies_or_restrictions": list(constraints.allergies_or_restrictions or ()),
+        "health_memories": constraints.health_memories,
     }
     result = validate_generated_plan(plan, profile)
     found: list[Violation] = []
     for message in result.get("violations", ()):
         text = str(message)
+        if text.startswith('HEALTH_MEMORY_CONFLICT:'):
+            _, category, subject, path = text.split(':', 3)
+            found.append(Violation(code='HEALTH_MEMORY_CONFLICT',
+                                   domain='diet' if category.strip() == 'allergy' else 'training', path=path))
+            continue
         for prefix, code, domain in _LEGACY_CODES:
             if text.startswith(prefix):
                 found.append(Violation(code=code, domain=domain, path=_legacy_path(code)))

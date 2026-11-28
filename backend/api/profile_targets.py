@@ -13,6 +13,7 @@ from backend.config import get_settings
 from backend.application.ports.profile_target_repository import (
     GoalVersionInput,
     ProfileVersionInput,
+    SafetyVersionInput,
 )
 from backend.application.use_cases.profile_targets import (
     FileLegacyProfileProjection,
@@ -33,12 +34,31 @@ from backend.schemas import (
     AuthenticatedUser,
     OverallGoalUpdateRequest,
     ProfileVersionUpdateRequest,
+    ProfileRestrictionsUpdateRequest,
     TargetCalculateRequest,
     TargetConfirmRequest,
 )
 
 
 router = APIRouter(prefix="/api/v1")
+
+
+@router.put("/profile/restrictions")
+def update_profile_restrictions(
+    payload: ProfileRestrictionsUpdateRequest,
+    user: AuthenticatedUser = Depends(require_current_user),
+):
+    # The owner lifecycle serializes confirmation, legacy projection and account
+    # deletion. The authoritative safety version and memory history share a DB
+    # transaction; a failed projection is repaired by repeating this idempotent PUT.
+    with user_lifecycle_guard(get_settings().data_dir, user.user_id):
+        repository = PostgresProfileTargetRepository(get_database())
+        saved = repository.append_safety_if_changed(
+            user.user_id, SafetyVersionInput(tuple(payload.allergies_or_restrictions)))
+        FileFitnessRepository().update_profile_atomically(
+            lambda current: current.model_copy(update={
+                'allergies_or_restrictions': list(saved.allergies_or_restrictions)}), user.user_id)
+    return ok(asdict(saved), processing_mode="deterministic")
 
 
 def get_profile_target_service() -> ProfileTargetService:

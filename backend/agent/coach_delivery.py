@@ -72,12 +72,29 @@ async def review_delivery(decision, executor, command, context, *, gateway=None,
             if mode == 'enforce':
                 raise configuration_error('Required semantic reviewer unavailable')
         else:
+            from backend.agent.semantic_review import prepare_review_gateway
+            reviewer = prepare_review_gateway(gateway)
+            if reviewer is not gateway:
+                from backend.application.ports.model_call_context import current_abort
+                abort = current_abort.get()
+                if abort is not None and callable(getattr(reviewer, 'close', None)):
+                    abort.register(reviewer.close)
             class AuthorizedReviewGateway:
-                model = gateway.model
+                review_backend = reviewer
+                model = reviewer.model
+                provider = getattr(reviewer, 'provider', None)
                 def parse_structured(self, **kwargs):
                     executor.check_access()
-                    return gateway.parse_structured(**kwargs)
-            observation = await collect_review(context, AuthorizedReviewGateway(), mode, command.question, text)
+                    return reviewer.parse_structured(**kwargs)
+            try:
+                observation = await collect_review(context, gateway, mode, command.question, text,
+                                                   review_gateway=AuthorizedReviewGateway())
+            finally:
+                if reviewer is not gateway and callable(getattr(reviewer, 'close', None)):
+                    try:
+                        reviewer.close()
+                    except Exception:
+                        pass
             if mode == 'enforce':
                 if observation.status in {'unavailable', 'unsupported'}:
                     from backend.safety.models import SafetyDecision

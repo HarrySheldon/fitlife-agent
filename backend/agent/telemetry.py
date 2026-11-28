@@ -61,7 +61,9 @@ def reset_telemetry_context(token: Token["TelemetryContext | None"]) -> None:
 def _safe_attributes(attributes: Mapping[str, object]) -> dict[str, Scalar]:
     result: dict[str, Scalar] = {}
     for key, value in attributes.items():
-        if key in _METRICS and type(value) in (int, float):
+        if key in {'fallback_used', 'heterogeneous'} and type(value) is bool:
+            result[key] = value
+        elif key in _METRICS and type(value) in (int, float):
             if value >= 0 and math.isfinite(value):
                 result[key] = value
         elif key in _LABELS and isinstance(value, str):

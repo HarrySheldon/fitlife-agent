@@ -127,6 +127,7 @@ class ExportAccountData:
         coach_conversations: CoachConversationExportPort | None = None,
         plans: PlanRepository | None = None,
         plan_tasks=None,
+        health_memories=None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.identities = identities
@@ -140,6 +141,7 @@ class ExportAccountData:
         # and call it complete.
         self.plans = plans
         self.plan_tasks = plan_tasks
+        self.health_memories = health_memories
 
     def execute(self, user_id: str) -> bytes:
         try:
@@ -307,6 +309,11 @@ class ExportAccountData:
             budget.source_bytes += len(snapshot)
             budget.add_entry(entries, 'coach-conversations.json', snapshot)
         archive = io.BytesIO()
+        if self.health_memories is not None:
+            limit = min(MAX_SOURCE_BYTES, max(0, MAX_EXPORT_BYTES - budget.source_bytes))
+            snapshot = self.health_memories.export_user_data(user_id, max_bytes=limit)
+            budget.source_bytes += len(snapshot)
+            budget.add_entry(entries, 'health-memories.json', snapshot)
         if self.plan_tasks is not None:
             limit = min(MAX_SOURCE_BYTES, max(0, MAX_EXPORT_BYTES - budget.source_bytes))
             snapshot = self.plan_tasks.export_user_data(user_id, max_bytes=limit)

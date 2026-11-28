@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 
-def validate_generated_plan(plan: dict, profile: dict) -> dict:
+def validate_generated_plan(plan: dict, profile: dict, memories=None) -> dict:
     violations: list[str] = []
     warnings: list[str] = []
     repair_suggestions: list[str] = []
+    from backend.domain.health_memory import extract_profile_memories, check_plan_memory_conflicts
+    evidence = list(memories if memories is not None else profile.get('health_memories', ()))
+    evidence.extend(extract_profile_memories(profile, 'profile-validation'))
+    for conflict in check_plan_memory_conflicts(plan, evidence):
+        violations.append(f"HEALTH_MEMORY_CONFLICT: {conflict['category']}:{conflict['subject']}:{conflict['path']}")
+        repair_suggestions.append('替换与明确用户健康限制冲突的项目，并请用户确认适合的替代方案。')
 
     diet = plan.get("diet_plan") or {}
     workout = plan.get("workout_plan") or {}

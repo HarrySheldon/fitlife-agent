@@ -66,6 +66,18 @@ class Settings(BaseSettings):
     # would have decided without changing the answer; "enforce" lets a refusal tighten
     # the disposition. The deployment chooses; the code does not assume.
     safety_review_mode: Literal["off", "shadow", "enforce"] = "off"
+    safety_review_provider: str | None = None
+    safety_review_protocol: Literal['responses', 'chat_completions'] = 'chat_completions'
+    safety_review_base_url: str | None = None
+    safety_review_api_key: str | None = Field(default=None, repr=False)
+    safety_review_model: str | None = None
+    fallback_model_provider: str | None = None
+    fallback_model_protocol: Literal['responses', 'chat_completions'] = 'chat_completions'
+    fallback_model_base_url: str | None = None
+    fallback_model_api_key: str | None = Field(default=None, repr=False)
+    fallback_model_name: str | None = None
+    model_circuit_breaker_failures: int = Field(default=3, ge=1, le=20)
+    model_circuit_breaker_cooldown_seconds: float = Field(default=30, gt=0)
     # How numeric claims are checked. "legacy" keeps the heuristic that compares the
     # draft's figures against every number in the tool results - a bare number is not
     # evidence, so it cannot tell a weight from a protein intake or one day from

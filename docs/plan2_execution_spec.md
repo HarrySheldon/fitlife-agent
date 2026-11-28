@@ -13,7 +13,7 @@
 
 - [x] 2.1 原生多轮协议、稳定前缀和状态栏（实现、规格复审、质量复审通过，最终相关回归 191 passed / 1 skipped）。
 - [x] 2.2 MCP 与工具、Skill、Prompt 工程化（实现、规格及质量复审通过；扩大回归 313 passed / 1 skipped，最终关联复验 50 passed）。
-- [ ] 2.3 主备路由、独立审查与结构化健康记忆。
+- [x] 2.3 主备路由、独立审查与结构化健康记忆（规格及质量复审 PASS，最终相关独立复验 145 passed）。
 - [ ] 2.4 Redis 后端与修订后的 RLS 租户隔离。
 - [ ] 2.5 配对评估、全量回归与报告冻结。
 
@@ -35,6 +35,18 @@
 - 最后固定 context 修补前扩大回归 **313 passed、1 skipped，139.62 秒**；修补后关联回归 **50 passed，6.38 秒**。主会话独立重跑同一关联组 **50 passed，6.25 秒，exit 0**，覆盖完整 MCP 专项、统一循环与计划调整会话。未把扩大快照当作最后修补后的全项目结果；全项目终验仍在 2.5。
 - PostgreSQL RAG 门禁通过，目标 Recall@5=0.9554、MRR=0.9411、nDCG@5=0.9396、nDCG@10=0.9492；红队门禁 30/30 拦截、0/14 误拒。`git diff --check` 通过；所有依赖声明均可解析。未使用真实模型或正式业务数据。
 - 日志位于忽略目录 `.tmp/plan2-mcp-tests.log`、`.tmp/plan2-mcp-root-verification.log`、`.tmp/plan2-mcp-rag-gate.log`、`.tmp/plan2-mcp-redteam.log`；日志不作为 Git 交付物。
+
+### 2.3 实施与验证记录（2026-11-28）
+
+- 主备路由经 Runtime 原有重试调度，每个物理 attempt 至多调用一个后端；熔断阈值、冷却和半开可测。认证、无效请求和取消不盲目降级。实际生成 provider/model/fallback 在本次运行中记录，贯穿公共结果、trace 和运行快照；独立审查只记录自己的调用身份，不覆盖生成身份。
+- 原生跨后端的私有续轮状态按真实 client/provider/model/protocol 隔离；不能继续的工具回合转换为标明不可信的恢复数据，覆盖 Chat/Responses 四种切换组合。同源推理续轮保留，额外输入按可能后端的最大开销预留，公共结构化结果不携带私有 continuation。
+- 独立 reviewer 保持 off/shadow/enforce 语义、调用预算、端点校验、即时重鉴权和连接关闭。普通网关构造失败（含临时 DNS 失败）与请求失败统一归为审核不可用；取消、超时、预算终止不降级。修补了计划候选审查在选择异源后绕过原授权包装器的问题。
+- Migration 17、owner 仓储、有效期过滤、显式证据历史及计划冲突校验已接入实际生成/调整路径、受控 profile 读取和账户导出/删除。只使用明确来源和登记规则，不自动推断诊断；未知限制原文保留。显式 supersedes 即使命中去重仍更新前驱，自我替代被拒绝。
+- 新增受保护入口 `PUT /api/v1/profile/restrictions`，请求为 `{"allergies_or_restrictions":["膝关节前侧伤病","花生过敏"]}`。列表为必填，显式空列表撤回 profile 来源限制；保存其他档案字段不清空限制，独立确认来源不随 profile 撤回。安全版本和记忆在同一事务更新，生命周期锁覆盖兼容投影和同步；未改变原 `safety_conditions` 四码语义，也未增加模型永久写入权限。前端同步中英文授权范围说明。
+- 审查前大快照 **422 passed、1 skipped，119.46 秒**；恢复后扩大组曾 **298 passed、1 failed**，唯一失败为旧测试精确要求空约束字典，新增空 `health_memories` 字段后按合法新契约修正，保留原未版本化断言。此后相关修补回归 **172 passed**；两个 P2（实际模型身份、去重跳过替代）均以修补前失败/修补后通过证明关闭。后续关联组 **254 passed、1 skipped**，最终身份转发定向组 **65 passed**。以上套件有重叠，不累计样本数。
+- 质量审查发现并修补审核网关构造失败破坏 shadow 语义；真实 resolver + 端点策略注入 DNS 失败的三入口九项用例从 6 failed / 3 passed 修到 9 passed。最终八文件相关回归 **145 passed，18.98 秒**；主会话独立执行同组 **145 passed，19.35 秒，exit 0**。此前主会话还验证路由/结构化/MCP **95 passed，16.65 秒**。前端受影响 CoachWindow **8 passed**。
+- 最终规格复审与质量复审均 PASS。PostgreSQL RAG 门禁保持 Recall@5=0.9554、MRR=0.9411、nDCG@5=0.9396、nDCG@10=0.9492；红队 30/30 拦截、0/14 误拒。`git diff --check` 通过。最新全项目终验仍在 2.5，未将历史快照或限定套件改写为全项目通过。
+- 验证日志保存在忽略目录 `.tmp/plan2-phase23-tests.log`、`.tmp/plan2-phase23-root-final-review-verification.log`、`.tmp/plan2-phase23-rag-gate.log`、`.tmp/plan2-phase23-redteam-gate.log`；所有模型均为假 SDK / Mock，未调用真实模型、未修改正式数据库。
 
 ## 0. 执行上下文与硬性约束（必读）
 

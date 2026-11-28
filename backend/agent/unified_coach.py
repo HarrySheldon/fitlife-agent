@@ -371,7 +371,7 @@ class UnifiedCoachWorkflow:
                 'loaded_skill_ids': sorted({item['data']['resource_id'] for item in self.executor.observations.values()
                     if item['tool'] == 'resources.read' and item['status'] == 'ok'}),
             }
-            result = AgentResult(answer, 'coach_advice', metadata, {}, tuple(sources), self.gateway.model)
+            result = AgentResult(answer, 'coach_advice', metadata, {}, tuple(sources), context.model or self.gateway.model)
             # The receipt is built by the session from persisted state, not by the
             # model, and is only present when a task actually produced one. An
             # answer the reviewer did not allow does not publish a candidate: the

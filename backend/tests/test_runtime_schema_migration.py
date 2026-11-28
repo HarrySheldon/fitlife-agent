@@ -11,6 +11,7 @@ from backend.infrastructure.agent_runtime.postgres_checkpoint_store import Postg
 from backend.infrastructure.agent_runtime.postgres_run_repository import PostgresRunRepository
 from backend.infrastructure.postgres.errors import DatabaseOperationalError
 from backend.infrastructure.postgres.runtime import ensure_database_ready
+from backend.infrastructure.postgres.schema import RECORDS_MIGRATIONS
 
 
 class _RecordingWorkflow:
@@ -121,7 +122,7 @@ def test_concurrent_runtime_initialization_is_atomic_and_repeatable(make_isolate
                 latest_version = connection.execute(
                     "SELECT MAX(version) FROM schema_migrations"
                 ).fetchone()[0]
-                assert latest_version == 16
+                assert latest_version == RECORDS_MIGRATIONS[-1].version
 
 
 def test_finalization_failure_keeps_the_original_error_attached(make_isolated_pg_db, monkeypatch):

@@ -97,6 +97,7 @@ class RuntimeContext:
         self.initial_checkpoint = initial_checkpoint
         self.resumed_from_run_id = resumed_from_run_id
         self.provider = self.model = None
+        self.generation_identity = {}
         self.output_tokens = 0
         self.retry_count = 0
         # Physical attempts are opened before the operation runs and closed with
@@ -363,7 +364,26 @@ class RuntimeContext:
                 })
                 if is_tool and name.endswith("_model"):
                     async with self.telemetry.span("fitlife.ai.request", {"attempt": attempt}) as ai_span:
-                        result = await self._budgeted_model_call(operation)
+                        from backend.application.ports.model_call_context import model_call_identity
+                        identity = {}
+                        identity_token = model_call_identity.set(identity)
+                        try:
+                            result = await self._budgeted_model_call(operation)
+                        finally:
+                            model_call_identity.reset(identity_token)
+                            if identity:
+                                ai_span.set_attributes({k: v for k, v in identity.items() if v is not None})
+                        if name != 'safety_review_model':
+                            # Successful generation belongs to this run, never to
+                            # the shared gateway. Reviews retain their own span
+                            # identity without replacing the published generator.
+                            self.set_model_metadata(
+                                provider=getattr(result, 'provider', None) or identity.get('provider') or self.provider,
+                                model=getattr(result, 'model', None) or identity.get('model') or self.model)
+                            self.generation_identity = {
+                                'model': self.model, 'provider': self.provider,
+                                'fallback_used': bool(identity.get('fallback_used', getattr(result, 'fallback_used', False))),
+                            }
                         measured_usage = self._measure_usage(result)
                         span_attrs: dict[str, object] = {}
                         if measured_usage.measured:
@@ -375,9 +395,9 @@ class RuntimeContext:
                             if measured_usage.cached_input_tokens is not None:
                                 span_attrs["cached_tokens"] = measured_usage.cached_input_tokens
                                 span_attrs["cached_input_tokens"] = measured_usage.cached_input_tokens
-                        if self.provider:
+                        if self.provider and not identity:
                             span_attrs["provider"] = self.provider
-                        if self.model:
+                        if self.model and not identity:
                             span_attrs["model"] = self.model
                         if span_attrs:
                             ai_span.set_attributes(span_attrs)
@@ -671,6 +691,8 @@ class AgentRuntime:
                 "initial_tool_calls": command.initial_tool_calls}, ensure_ascii=False, default=str)
             context.consume_context(command_payload)
             result=replace((await context.call(lambda: workflow.execute(command,context))).with_request_id(),request_id=request_id,run_id=run_id)
+            if context.generation_identity:
+                result = replace(result, trace={**result.trace, **context.generation_identity})
             def review():
                 try:
                     presentation = ({"boundary_language": result.trace.get("answer_language")}

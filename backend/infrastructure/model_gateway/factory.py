@@ -120,7 +120,40 @@ def resolve_user_model_gateway(
         raise credential_store_unavailable_error(processing_mode="agent") from None
 
     factory = gateway_factory or create_model_gateway
-    return factory(connection, api_key)
+    return with_fallback_gateway(factory(connection, api_key), settings)
+
+
+def _configured_gateway(settings, prefix):
+    provider = getattr(settings, prefix + '_provider', None) or 'openai'
+    model = getattr(settings, prefix + ('_name' if prefix == 'fallback_model' else '_model'))
+    protocol = getattr(settings, prefix + '_protocol')
+    base_url = getattr(settings, prefix + '_base_url')
+    if not base_url and provider in {preset.id for preset in DEFAULT_PROVIDERS.list()}:
+        base_url = DEFAULT_PROVIDERS.resolve(provider, protocol).default_base_url
+    connection = ModelConnection(
+        provider='openai' if provider == 'openai' else 'custom', provider_id=provider,
+        protocol=protocol, base_url=base_url, model=model, enabled=True,
+    )
+    return create_model_gateway(connection, getattr(settings, prefix + '_api_key'))
+
+
+def with_fallback_gateway(primary_gateway, settings=None):
+    settings = settings or get_settings()
+    if not (getattr(settings, 'fallback_model_name', None)
+            and getattr(settings, 'fallback_model_api_key', None)):
+        return primary_gateway
+    from .routing_gateway import RoutingModelGateway, CircuitBreaker
+    return RoutingModelGateway(primary_gateway, _configured_gateway(settings, 'fallback_model'),
+        breaker=CircuitBreaker(settings.model_circuit_breaker_failures,
+                               settings.model_circuit_breaker_cooldown_seconds))
+
+
+def resolve_safety_review_gateway(primary_gateway, settings=None):
+    settings = settings or get_settings()
+    if not (getattr(settings, 'safety_review_model', None)
+            and getattr(settings, 'safety_review_api_key', None)):
+        return primary_gateway
+    return _configured_gateway(settings, 'safety_review')
 
 
 def _settings_cipher(settings: Settings) -> FernetCredentialCipher | None:

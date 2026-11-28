@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 
 import pandas as pd
 
@@ -52,13 +53,31 @@ class CutoverFitnessRepository:
     def read_profile(self, user_id: str | None = None) -> UserProfile:
         return self.file.read_profile(user_id)
 
+    def read_health_memories(self, user_id):
+        from backend.infrastructure.repositories.postgres_health_memory_repository import PostgresHealthMemoryRepository
+        return PostgresHealthMemoryRepository(self.database).list(user_id)
+
     def write_profile(self, profile: UserProfile, user_id: str | None = None) -> None:
-        self.file.write_profile(profile, user_id)
+        from backend.infrastructure.user_lifecycle import user_lifecycle_guard
+        with user_lifecycle_guard(get_settings().data_dir, user_id) if user_id else nullcontext():
+            self.file.write_profile(profile, user_id)
+            self._sync_health_memories(profile, user_id)
 
     def update_profile_atomically(
         self, update: Callable[[UserProfile], UserProfile], user_id: str | None = None
     ) -> UserProfile:
-        return self.file.update_profile_atomically(update, user_id)
+        from backend.infrastructure.user_lifecycle import user_lifecycle_guard
+        with user_lifecycle_guard(get_settings().data_dir, user_id) if user_id else nullcontext():
+            profile = self.file.update_profile_atomically(update, user_id)
+            self._sync_health_memories(profile, user_id)
+            return profile
+
+    def _sync_health_memories(self, profile, user_id):
+        if user_id:
+            from backend.application.ports.profile_target_repository import SafetyVersionInput
+            from backend.infrastructure.repositories.postgres_profile_target_repository import PostgresProfileTargetRepository
+            PostgresProfileTargetRepository(self.database).append_safety_if_changed(
+                user_id, SafetyVersionInput(tuple(profile.allergies_or_restrictions)))
 
     def read_meals(self, user_id: str | None = None) -> pd.DataFrame:
         return self._records(user_id).read_meals(user_id)

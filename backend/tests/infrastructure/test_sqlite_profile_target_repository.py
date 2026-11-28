@@ -947,7 +947,7 @@ def test_an_unmigrated_allergy_list_is_reported_as_unversioned(tmp_path):
 
     assert snapshot.versions["allergies_or_restrictions"] is None
     assert empty.versions["allergies_or_restrictions"] is None
-    assert empty.constraints == {}
+    assert empty.constraints == {'health_memories': []}
 
 
 def test_a_constraint_no_store_owns_is_absent_rather_than_unversioned(tmp_path):

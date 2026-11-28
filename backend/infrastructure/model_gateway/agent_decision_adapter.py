@@ -18,19 +18,20 @@ class StructuredDecisionAdapter:
         # Dynamic argument maps are locally validated. Do not require a provider
         # to accept that open JSON map as its native strict response schema, and
         # never mutate the shared saved connection to switch generation modes.
-        self.gateway = copy(gateway) if hasattr(gateway, 'structured_mode') else gateway
+        configure = getattr(gateway, 'for_structured_decisions', None)
+        self.gateway = configure() if callable(configure) else (copy(gateway) if hasattr(gateway, 'structured_mode') else gateway)
         if hasattr(self.gateway, 'structured_mode'):
             self.gateway.structured_mode = 'json'
         self.model = gateway.model
         self.provider = getattr(gateway, 'provider', None)
 
-    def _provider_state_for(self, request):
+    def _provider_state_for(self, request, *, gateway=None):
         state = {}
         for item in request.messages:
             if item.get('source') == 'agent_action' and not item.get('restored'):
                 action = json.loads(item['content'])
                 saved = self._continuations.get(action.get('call_id'))
-                if saved and saved[0] == action and saved[1].matches(self.gateway, saved[1].protocol):
+                if saved and saved[0] == action and saved[1].matches(gateway or self.gateway, saved[1].protocol):
                     state[action['call_id']] = saved[1]
         return state
 
@@ -38,8 +39,25 @@ class StructuredDecisionAdapter:
         """Return only additional ingress cost; opaque text stays inside transport."""
         if self.protocol_mode == 'json' or self._native_disabled:
             return 0
+        candidates = getattr(self.gateway, 'continuation_gateways', None)
+        gateways = candidates() if callable(candidates) else (self.gateway,)
+        all_states = {key: value for gateway in gateways
+                      for key, value in self._provider_state_for(request, gateway=gateway).items()}
+        costs = []
+        for gateway in gateways:
+            cost = self._continuation_cost(self._provider_state_for(request, gateway=gateway), token_estimator)
+            if callable(candidates):
+                from .native_decisions import scope_native_messages
+                baseline = native_messages(request.messages)
+                scoped, _ = scope_native_messages(gateway, baseline, all_states)
+                cost += max(0, token_estimator(json.dumps(scoped, ensure_ascii=False))
+                               - token_estimator(json.dumps(baseline, ensure_ascii=False)))
+            costs.append(cost)
+        return max(costs, default=0)
+
+    def _continuation_cost(self, states, token_estimator):
         cost = 0
-        for call_id, state in self._provider_state_for(request).items():
+        for call_id, state in states.items():
             if state.protocol == 'chat_completions':
                 extra = {}
                 if state.reasoning_content is not None:
@@ -65,6 +83,10 @@ class StructuredDecisionAdapter:
             if self.protocol_mode != 'json' and not self._native_disabled and callable(native):
                 messages = native_messages(request.messages)
                 provider_state = self._provider_state_for(request)
+                candidates = getattr(self.gateway, 'continuation_gateways', None)
+                if callable(candidates):
+                    provider_state = {key: value for gateway in candidates()
+                                      for key, value in self._provider_state_for(request, gateway=gateway).items()}
                 if request.status_bar is not None:
                     messages.append({'role': 'user', 'content': json.dumps(
                         {'status_bar': dict(request.status_bar)}, ensure_ascii=False, sort_keys=True)})
@@ -85,7 +107,8 @@ class StructuredDecisionAdapter:
                     continuation = getattr(result, 'provider_continuation', None)
                     if isinstance(envelope.decision, ToolCall) and isinstance(continuation, NativeContinuation):
                         self._continuations[envelope.decision.call_id] = (envelope.decision.model_dump(), continuation)
-                    return AgentDecisionResult(envelope.decision, result.model, result.usage)
+                    return AgentDecisionResult(envelope.decision, result.model, result.usage,
+                        provider=getattr(result, 'provider', None), fallback_used=getattr(result, 'fallback_used', False))
             elif self.protocol_mode == 'native_tools':
                 raise NativeToolsUnsupported('Native decisions are unavailable')
             messages = list(request.messages)
@@ -99,6 +122,7 @@ class StructuredDecisionAdapter:
                 response_model=DecisionEnvelope,
             )
             envelope = DecisionEnvelope.model_validate(result.output.model_dump())
-            return AgentDecisionResult(envelope.decision, result.model, result.usage)
+            return AgentDecisionResult(envelope.decision, result.model, result.usage,
+                provider=getattr(result, 'provider', None), fallback_used=getattr(result, 'fallback_used', False))
         finally:
             model_output_limit.reset(token)

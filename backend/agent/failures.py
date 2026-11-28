@@ -43,6 +43,8 @@ class RuntimeFailure:
 
 
 def classify_failure(error: Exception, *, stage: str, attempt: int) -> RuntimeFailure:
+    import httpx
+    from openai import APITimeoutError
     status = getattr(error, "provider_status", None) or getattr(error, "status_code", None)
     code = str(getattr(error, "provider_code", None) or getattr(error, "code", "") or "").lower()
     name = type(error).__name__.lower()
@@ -61,7 +63,7 @@ def classify_failure(error: Exception, *, stage: str, attempt: int) -> RuntimeFa
         return _failure(code.upper() or "MODEL_TERMINAL_ERROR", category, False, error, stage, attempt, status, retry_after)
     if isinstance(error, (ConnectionError, ConnectionResetError)) or "connection" in name:
         return _failure("MODEL_CONNECTION_FAILED", FailureCategory.TRANSIENT, True, error, stage, attempt, status, retry_after)
-    if isinstance(error, TimeoutError):
+    if isinstance(error, (TimeoutError, httpx.TimeoutException, APITimeoutError)):
         return _failure("MODEL_TIMEOUT", FailureCategory.TIMEOUT, True, error, stage, attempt, status, retry_after)
     if status in (401, 403):
         return _failure("MODEL_AUTH_FAILED", FailureCategory.AUTHENTICATION, False, error, stage, attempt, status, retry_after)

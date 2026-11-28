@@ -492,7 +492,7 @@ export const zhCN = {
       },
     },
     coachConversation: {
-      profileRead: '基本目标档案', readConsent: '本次自由提问允许参考的个人资料', readConsentHint: '不勾选时不读取个人档案和记录；仍可参考当前对话及公开资料。此选择不授予修改权限，发送后清除。',
+      profileRead: '目标档案与健康限制', readConsent: '本次自由提问允许参考的个人资料', readConsentHint: '档案授权包含已声明的伤病、过敏和健康限制。不勾选时不读取个人档案和记录；仍可参考当前对话及公开资料。此选择不授予修改权限，发送后清除。',
       brand: 'FITLIFE / 教练',
       retry: '作为新请求重试', retryNotice: '重试会新建一次尝试，可能再次计费；请先核对问题与上下文。', editQuestion: '编辑原问题',
       explainPlan: '解释已保存计划', sources: '来源', technical: '技术信息', advice: '建议 · 应用前请确认', businessTask: '关联业务任务', context: '本次上下文', recentOnly: '仅参考本条聊天近期完整回合；需要更多背景时请明确补充。',

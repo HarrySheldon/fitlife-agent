@@ -17,8 +17,11 @@ class NativeContinuation:
     assistant_content: str | None = field(default=None, repr=False)
 
     def matches(self, gateway, protocol):
+        resolver = getattr(gateway, 'continuation_gateway', None)
+        if resolver is not None:
+            gateway = resolver()
         return ((self.protocol, self.provider, self.model) == (protocol, gateway.provider, gateway.model)
-                and self.transport_id == id(gateway.client))
+                and self.transport_id == id(getattr(gateway, 'client', None)))
 
 
 class NativeToolsUnsupported(NotImplementedError):
@@ -81,6 +84,23 @@ def native_messages(messages):
         else:
             result.append({'role': item['role'], 'content': item['content']})
     return result
+
+
+def scope_native_messages(gateway, messages, provider_state):
+    """Foreign provider turns are data, never an incomplete native continuation."""
+    valid = {key: state for key, state in provider_state.items()
+             if isinstance(state, NativeContinuation) and state.matches(gateway, state.protocol)}
+    foreign = set(provider_state) - set(valid)
+    result = []
+    for message in messages:
+        foreign_action = any(call.get('id') in foreign for call in message.get('tool_calls', ()))
+        foreign_result = message.get('role') == 'tool' and message.get('tool_call_id') in foreign
+        if foreign_action or foreign_result:
+            result.append({'role': 'user', 'content': json.dumps({'restored_data': {
+                'source': 'agent_action' if foreign_action else 'tool_data', 'content': message}}, ensure_ascii=False)})
+        else:
+            result.append(message)
+    return result, valid
 
 
 def parse_decision(text, calls, tools, response_model):

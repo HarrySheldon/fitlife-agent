@@ -1043,24 +1043,7 @@ def test_records_migration_can_be_run_twice(make_isolated_pg_db):
             """
         ).fetchone()["count"]
 
-    assert [tuple(row) for row in applied] == [
-        (1, "create_records_schema"),
-        (2, "enforce_records_schema_invariants"),
-        (3, "scope_data_migrations_by_user"),
-        (4, "persistent_task_budgets"),
-        (5, "entry_interaction_commands"),
-        (6, "entry_item_commits"),
-        (7, "coach_conversations"),
-        (8, "coach_turn_execution"),
-        (9, "plan_adjustment_tasks"),
-        (10, "plan_candidate_documents"),
-        (11, "plan_history_and_head"),
-        (12, "profile_safety_versions"),
-        (13, "body_measurements_and_training_context"),
-        (14, "plan_cycles_and_weekly_automation"),
-        (15, "account_state_and_target_weight"),
-        (16, "agent_runtime_and_pgvector"),
-    ]
+    assert [tuple(row) for row in applied] == [(m.version, m.name) for m in RECORDS_MIGRATIONS]
     assert catalog_search_count == 1
 
 
@@ -1136,24 +1119,7 @@ def test_records_v1_upgrades_to_v2_without_losing_data(make_isolated_pg_db):
             """
         ).fetchone()["indexdef"]
 
-    assert [tuple(row) for row in applied] == [
-        (1, "create_records_schema"),
-        (2, "enforce_records_schema_invariants"),
-        (3, "scope_data_migrations_by_user"),
-        (4, "persistent_task_budgets"),
-        (5, "entry_interaction_commands"),
-        (6, "entry_item_commits"),
-        (7, "coach_conversations"),
-        (8, "coach_turn_execution"),
-        (9, "plan_adjustment_tasks"),
-        (10, "plan_candidate_documents"),
-        (11, "plan_history_and_head"),
-        (12, "profile_safety_versions"),
-        (13, "body_measurements_and_training_context"),
-        (14, "plan_cycles_and_weekly_automation"),
-        (15, "account_state_and_target_weight"),
-        (16, "agent_runtime_and_pgvector"),
-    ]
+    assert [tuple(row) for row in applied] == [(m.version, m.name) for m in RECORDS_MIGRATIONS]
     assert tuple(food) == ("user-a", "Rice")
     assert tuple(search_row) == ("food", "food-1")
     assert "USING GIN" in catalog_search_index.upper()

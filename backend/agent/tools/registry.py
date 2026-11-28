@@ -62,7 +62,7 @@ SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             name="fitness.query",
-            description="Read authorized owner records in a bounded date range.",
+            description="Read authorized owner records in a bounded date range. Profile field health_memories returns active declared health restrictions without source notes; requires profile permission.",
             when_to_use="facts are needed", when_not_to_use="permission is absent",
             examples=({'domain': 'training', 'fields': ['exercise'], 'start_date': '2026-11-01', 'end_date': '2026-11-07'},),
             args_model=QueryArgs,

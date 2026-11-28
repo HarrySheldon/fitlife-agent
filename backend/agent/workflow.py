@@ -12,6 +12,7 @@ from backend.agent.runtime import RuntimeContext
 from backend.agent.safety import check_input, review_output, SafetyRefusal, SAFETY_RULE_VERSION
 from backend.agent.state import AgentState
 from backend.agent.validator import validate_generated_plan
+from backend.application.ports.fitness_repository import profile_with_health_memories as _profile_with_memories
 from backend.agent.grounded_answer import (
     GROUNDED_WRITER_INSTRUCTIONS,
     GroundedAnswer,
@@ -216,7 +217,7 @@ class FitLifeWorkflow:
         await self._apply(context, "writer", state, self._writer)
         await self._apply(context, "safety_reviewer", state, self._review)
         verify_guard_steps(self, tuple(context.completed_steps))
-        return await context.step("result_projector", lambda: self._project(state))
+        return await context.step("result_projector", lambda: self._project(state, context))
 
     async def _context_guard(self, context: RuntimeContext, state: AgentState) -> AgentState:
         """Remove instruction-like user text before the writer can hand it over.
@@ -354,7 +355,7 @@ class FitLifeWorkflow:
         profile = await context.tool(
             "load_profile",
             "safe",
-            lambda: self.repository.read_profile(state.get("current_user_id")).model_dump(),
+            lambda: _profile_with_memories(self.repository, state.get("current_user_id")),
         )
         return {
             "profile": profile,
@@ -553,7 +554,7 @@ class FitLifeWorkflow:
             self._loaded_safety_pack = default_pack()
         return self._loaded_safety_pack
 
-    def _project(self, state: AgentState) -> AgentResult:
+    def _project(self, state: AgentState, context: RuntimeContext) -> AgentResult:
         validation = state.get("validation_result") or {"passed": True, "warnings": []}
         docs = state.get("retrieved_docs", [])
         trace = {
@@ -571,7 +572,7 @@ class FitLifeWorkflow:
             trace=trace,
             tool_results=state.get("tool_results", {}),
             sources=tuple(docs),
-            model=self.gateway.model,
+            model=context.model or self.gateway.model,
         )
 
 

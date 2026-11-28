@@ -272,7 +272,8 @@ def build_model_gateway(
             kwargs["base_url"] = settings.openai_base_url
         client = OpenAI(**kwargs)
 
-    return OpenAIResponsesAdapter(client=client, model=settings.openai_model)
+    from .factory import with_fallback_gateway
+    return with_fallback_gateway(OpenAIResponsesAdapter(client=client, model=settings.openai_model), settings)
 
 
 def _extract_parsed_output(response: Any) -> Any | None:

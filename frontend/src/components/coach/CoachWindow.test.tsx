@@ -47,7 +47,7 @@ it('allows revoking all private domains to send an explicit empty scope', async 
   api.send.mockResolvedValue({ turn_id: 't1', conversation_id: 'c1', status: 'running', stopping: false, error_code: null, receipt: null })
   render(<CoachProvider owner="no-consent"><CoachWindow /></CoachProvider>)
   fireEvent.click(screen.getByRole('button', { name: 'Coach' }))
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Basic goal profile' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Goal profile and health restrictions' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Training' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Diet' }))
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '卧推怎么安排' } })
@@ -68,7 +68,7 @@ it('a new retry uses current session scope and does not silently restore read co
   render(<CoachProvider owner="retry-consent"><CoachWindow /></CoachProvider>)
   fireEvent.click(screen.getByRole('button', { name: 'Coach' }))
   // Revoke all permissions before clicking Retry
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Basic goal profile' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Goal profile and health restrictions' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Training' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'Diet' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Retry as a new request' }))

@@ -8,6 +8,7 @@ from backend.agent.graph import interpret_persisted_plan
 from backend.agent.structured_workflow import run_structured_agent
 from backend.agent.runtime import RuntimeControlError
 from backend.agent.validator import validate_generated_plan
+from backend.application.ports.fitness_repository import profile_with_health_memories
 from backend.api.coach_conversations import coach_error, get_coach_admission_service
 from backend.api.dependencies import optional_current_user, require_current_user
 from backend.api.preference_context import preferences_for
@@ -95,7 +96,7 @@ def _plans(request_id: str | None = None) -> Plans:
         adjusted,
         lambda user_id, plan: validate_generated_plan(
             plan,
-            fitness.read_profile(user_id).model_dump(),
+            profile_with_health_memories(fitness, user_id),
         ),
         # One confirmation path per deployment: while the task entry is on, an
         # adjusted plan becomes official only through its candidate confirmation.

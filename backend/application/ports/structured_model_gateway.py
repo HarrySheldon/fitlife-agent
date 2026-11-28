@@ -16,6 +16,8 @@ class StructuredModelResult:
     model: str
     usage: dict[str, int]
     provider_continuation: Any = field(default=None, repr=False, compare=False, kw_only=True)
+    provider: str | None = field(default=None, kw_only=True)
+    fallback_used: bool = field(default=False, kw_only=True)
 
 
 @runtime_checkable

@@ -1466,4 +1466,24 @@ RECORDS_MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    Migration(
+        version=17,
+        name='user_health_memories',
+        statements=(
+            """
+            CREATE TABLE user_health_memories (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+                category TEXT NOT NULL CHECK (category IN ('injury','contraindication','allergy','equipment','preference','adherence')),
+                subject TEXT NOT NULL, summary TEXT NOT NULL,
+                structured_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                severity TEXT NOT NULL DEFAULT 'normal' CHECK (severity IN ('low','normal','high','critical')),
+                confidence DOUBLE PRECISION NOT NULL DEFAULT 1 CHECK (confidence >= 0 AND confidence <= 1),
+                source_type TEXT NOT NULL, source_ref TEXT, valid_from TEXT, expires_at TEXT,
+                status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','superseded','archived')),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """,
+            'CREATE INDEX idx_health_memory_owner_status_category ON user_health_memories(user_id, status, category)',
+        ),
+    ),
 )

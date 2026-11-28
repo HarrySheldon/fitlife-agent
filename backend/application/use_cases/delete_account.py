@@ -33,6 +33,7 @@ class DeleteAccount:
         plan_tasks=None,
         user_preferences=None,
         model_connections=None,
+        health_memories=None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.identities = identities
@@ -50,6 +51,7 @@ class DeleteAccount:
         self.plan_tasks = plan_tasks
         self.user_preferences = user_preferences
         self.model_connections = model_connections
+        self.health_memories = health_memories
 
     def execute(
         self,
@@ -144,6 +146,8 @@ class DeleteAccount:
                     self.user_preferences.delete_user_data(user_id)
                 if self.model_connections is not None:
                     self.model_connections.delete_user_data(user_id)
+                if self.health_memories is not None:
+                    self.health_memories.delete_user_data(user_id)
             except (OSError, ValueError, DatabaseError):
                 if staged_quarantine is not None:
                     _restore_quarantine(

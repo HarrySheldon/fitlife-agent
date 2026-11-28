@@ -64,7 +64,6 @@ class StructuredSuggestionWorkflow:
             ))
 
         result = await context.step("writer", generate)
-        context.set_model_metadata(provider=getattr(gateway, "provider", None), model=result.model)
         output = self.response_model.model_validate(result.output)
         serialized = output.model_dump_json()
         context.consume_output(serialized)
@@ -106,7 +105,8 @@ class StructuredSuggestionWorkflow:
         verify_guard_steps(self, tuple(context.completed_steps))
         return await context.step("result_projector", lambda: AgentResult(
             answer_markdown="", intent=command.operation, trace={},
-            tool_results={"structured": StructuredModelResult(reviewed, result.model, result.usage)},
+            tool_results={"structured": StructuredModelResult(reviewed, result.model, result.usage,
+                provider=result.provider, fallback_used=result.fallback_used)},
             sources=(), model=result.model,
         ))
 
@@ -147,4 +147,5 @@ def run_structured_agent(
         task_budget_binding=task_budget_binding,
     ))
     result = outcome.result.tool_results["structured"]
-    return StructuredAgentResult(result.output, result.model, result.usage, outcome.run_id, outcome.request_id)
+    return StructuredAgentResult(result.output, result.model, result.usage, outcome.run_id, outcome.request_id,
+        provider=result.provider, fallback_used=result.fallback_used)

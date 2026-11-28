@@ -11,6 +11,7 @@ from backend.domain.plan_adjustment import EXERCISE_NAMES
 from backend.domain.plan_cycles import EQUIPMENT_TO_CATALOG
 
 PROFILE_FIELDS = {
+    'health_memories': 'profile',
     'experience_level': 'training', 'training_preference': 'training',
     'weekly_training_frequency': 'training', 'goal': 'profile',
     'daily_calorie_target': 'diet', 'daily_protein_target': 'diet',
@@ -32,6 +33,7 @@ class BoundFitnessReads:
         if not owner_id:
             raise PermissionError('AUTHENTICATED_OWNER_REQUIRED')
         self.owner_id = owner_id
+        self._repository = repository
         self._profile = lambda: repository.read_profile(owner_id)
         self._training = lambda domains: AuthorizedTaskReads(repository, owner_id, frozenset(domains)).read_workouts()
         self._diet = lambda domains: AuthorizedTaskReads(repository, owner_id, frozenset(domains)).read_meals()
@@ -42,6 +44,13 @@ class BoundFitnessReads:
             if any(key not in PROFILE_FIELDS or PROFILE_FIELDS[key] not in domains for key in fields):
                 raise PermissionError('FIELD_NOT_AUTHORIZED')
             profile = self._profile().model_dump()
+            if 'health_memories' in fields:
+                from backend.application.ports.fitness_repository import profile_with_health_memories
+                from backend.domain.health_memory import HealthMemoryCard, extract_profile_memories
+                projected = profile_with_health_memories(self._repository, self.owner_id)
+                memories = projected.get('health_memories', [])
+                memories += extract_profile_memories(profile, self.owner_id)
+                profile['health_memories'] = [HealthMemoryCard.model_validate(card).overview() for card in memories]
             return {key: profile[key] for key in args.fields if key in profile}
         if not fields <= RECORD_FIELDS[args.domain]:
             raise PermissionError('FIELD_NOT_AUTHORIZED')

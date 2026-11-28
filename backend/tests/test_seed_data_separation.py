@@ -6,6 +6,7 @@ from pathlib import Path
 from backend.config import get_settings
 from backend.infrastructure.agent_runtime.factory import get_agent_runtime
 from backend.infrastructure.startup import run_startup
+from backend.infrastructure.postgres.schema import RECORDS_MIGRATIONS
 from backend.tools.data_access import read_eval_cases
 
 
@@ -30,7 +31,7 @@ def test_external_empty_data_dir_boots_using_bundled_code_seeds(
 
         summary = run_startup(database, external_data_dir)
         assert summary.status == "ready"
-        assert summary.schema_version == 16
+        assert summary.schema_version == RECORDS_MIGRATIONS[-1].version
         assert not (external_data_dir / "fitlife.sqlite3").exists()
         assert not (external_data_dir / "vector_index-releases").exists()
 

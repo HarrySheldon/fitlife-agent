@@ -91,6 +91,13 @@ class ProfileVersionUpdateRequest(BaseModel):
     effective_from: UtcAwareDatetime
 
 
+class ProfileRestrictionsUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Required: an explicit empty list retracts profile-derived evidence.
+    allergies_or_restrictions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(max_length=50)
+
+
 class OverallGoalUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

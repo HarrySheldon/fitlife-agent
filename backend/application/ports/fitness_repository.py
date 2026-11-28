@@ -8,6 +8,15 @@ import pandas as pd
 from backend.schemas import MealRecord, UserProfile, WorkoutRecord
 
 
+def profile_with_health_memories(repository, user_id):
+    """Compose explicit optional memory reads without selecting another store."""
+    profile = repository.read_profile(user_id).model_dump()
+    read = getattr(repository, 'read_health_memories', None)
+    if user_id and callable(read):
+        profile['health_memories'] = [card.model_dump(mode='json') for card in read(user_id)]
+    return profile
+
+
 @runtime_checkable
 class FitnessRepository(Protocol):
     def read_profile(self, user_id: str | None = None) -> UserProfile: ...

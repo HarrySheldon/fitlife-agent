@@ -502,7 +502,7 @@ export const enUS = {
       },
     },
     coachConversation: {
-      profileRead: 'Basic goal profile', readConsent: 'Personal data allowed for this free question', readConsentHint: 'Leave unchecked to avoid reading private profiles or records; this conversation and public resources remain available. This does not allow changes; the selection clears after sending.',
+      profileRead: 'Goal profile and health restrictions', readConsent: 'Personal data allowed for this free question', readConsentHint: 'Profile access includes declared injuries, allergies and health restrictions. Leave unchecked to avoid reading private profiles or records; this conversation and public resources remain available. This does not allow changes; the selection clears after sending.',
       brand: 'FITLIFE / COACH',
       retry: 'Retry as a new request', retryNotice: 'Retrying starts a new attempt and may incur a charge. Review the question and context first.', editQuestion: 'Edit original question',
       explainPlan: 'Explain saved plan', sources: 'Sources', technical: 'Technical details', advice: 'Advice · review before applying', businessTask: 'Linked business task', context: 'Context', recentOnly: 'Only recent complete rounds in this chat are considered. Ask explicitly if more context is needed.',

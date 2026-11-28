@@ -30,6 +30,7 @@ from backend.infrastructure.repositories.postgres_entry_task_lifecycle import Po
 from backend.infrastructure.repositories.plan_repository_factory import build_plan_repository
 from backend.infrastructure.repositories.postgres_plan_adjustment_repository import PostgresPlanAdjustmentRepository
 from backend.infrastructure.repositories.postgres_plan_repository import PostgresPlanRepository
+from backend.infrastructure.repositories.postgres_health_memory_repository import PostgresHealthMemoryRepository
 from backend.schemas import (
     AccountDeleteRequest,
     AccountPasswordChangeRequest,
@@ -72,6 +73,7 @@ def delete_account(
         plan_tasks=PostgresPlanAdjustmentRepository(database),
         user_preferences=PostgresUserPreferencesRepository(database, settings.data_dir),
         model_connections=PostgresModelConnectionRepository(database, settings.data_dir),
+        health_memories=PostgresHealthMemoryRepository(database),
     ).execute(
         principal,
         password=payload.password,
@@ -101,6 +103,7 @@ def export_account_data(
         # contains the plans rather than an empty directory.
         plans=build_plan_repository(settings),
         plan_tasks=PostgresPlanAdjustmentRepository(database),
+        health_memories=PostgresHealthMemoryRepository(database),
     ).execute(principal.user.user_id)
     return Response(
         content=archive,

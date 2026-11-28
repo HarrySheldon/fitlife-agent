@@ -297,6 +297,9 @@ class PostgresProfileTargetRepository:
                 "SELECT pg_advisory_xact_lock(hashtext(?))",
                 (f"safety_version:{user_id}",),
             )
+            from backend.infrastructure.repositories.postgres_health_memory_repository import PostgresHealthMemoryRepository
+            PostgresHealthMemoryRepository(self.database).sync_profile_with(
+                connection, user_id, {'allergies_or_restrictions': list(values)})
             current_row = _latest_safety_row(connection, user_id)
             if current_row is not None:
                 current = _safety_from_row(current_row)
@@ -376,6 +379,14 @@ class PostgresProfileTargetRepository:
             versions["allergies_or_restrictions"] = safety_row["id"]
         else:
             versions["allergies_or_restrictions"] = None
+        from backend.domain.health_memory import HealthMemoryCard
+        memory_rows = connection.execute(
+            "SELECT * FROM user_health_memories WHERE user_id = ? ORDER BY created_at, id", (user_id,),
+        ).fetchall()
+        memories = [HealthMemoryCard.model_validate(dict(row)) for row in memory_rows]
+        constraints['health_memories'] = [card.model_dump(mode='json') for card in memories if card.effective(self._clock())]
+        import hashlib
+        versions['health_memories'] = hashlib.sha256(json.dumps(constraints['health_memories'], sort_keys=True).encode()).hexdigest()
         return ConstraintSnapshot(constraints=constraints, versions=versions)
 
     def append_target(
