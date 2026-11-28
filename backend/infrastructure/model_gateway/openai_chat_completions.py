@@ -23,6 +23,8 @@ from backend.infrastructure.model_gateway.structured_json import json_instructio
 
 
 class OpenAIChatCompletionsAdapter:
+    provider = 'openai'
+
     def __init__(self, *, client: Any, model: str, structured_mode: str = "native",
                  max_tokens_field: str = "max_completion_tokens") -> None:
         self.client = client
@@ -112,6 +114,37 @@ class OpenAIChatCompletionsAdapter:
     def list_models(self) -> list[str]:
         return _model_ids(self.client.models.list(**model_timeout_options()))
 
+    def decide_messages(self, *, instructions, messages, tools, response_model, provider_state=None):
+        from .native_decisions import tool_definitions, parse_decision, NativeContinuation
+        messages = [dict(message) for message in messages]
+        for message in messages:
+            for call in message.get('tool_calls', []):
+                saved = (provider_state or {}).get(call['id'])
+                if isinstance(saved, NativeContinuation) and saved.matches(self, 'chat_completions'):
+                    message['content'] = saved.assistant_content
+                    if saved.reasoning_content is not None:
+                        message['reasoning_content'] = saved.reasoning_content
+        limit = model_output_limit.get()
+        response = self.client.chat.completions.create(
+            model=self.model, messages=[{'role': 'system', 'content': instructions}, *messages],
+            tools=[{'type': 'function', 'function': item} for item in tool_definitions(tools)],
+            parallel_tool_calls=False,
+            **({self.max_tokens_field: limit} if limit is not None else {}), **model_timeout_options())
+        message = response.choices[0].message
+        if getattr(response.choices[0], 'finish_reason', None) in {'length', 'content_filter'}:
+            raise ValueError('INCOMPLETE_NATIVE_DECISION')
+        if getattr(message, 'refusal', None):
+            raise ValueError('MODEL_REFUSAL')
+        calls = [(item.id, item.function.name, item.function.arguments)
+                 for item in (getattr(message, 'tool_calls', None) or [])]
+        return StructuredModelResult(output=parse_decision(message.content, calls, tools, response_model),
+            model=str(getattr(response, 'model', None) or self.model),
+            usage=_chat_usage(getattr(response, 'usage', None)),
+            provider_continuation=NativeContinuation('chat_completions', self.provider, self.model,
+                transport_id=id(self.client),
+                reasoning_content=getattr(message, 'reasoning_content', None),
+                assistant_content=message.content) if calls else None)
+
     def close(self) -> None:
         self.client.close()
 
@@ -152,10 +185,14 @@ class OpenAIChatCompletionsAdapter:
 def _chat_usage(value: Any) -> dict[str, int]:
     if value is None:
         return {}
+    cached = getattr(getattr(value, 'prompt_tokens_details', None), 'cached_tokens', None)
+    if cached is None:
+        cached = getattr(value, 'prompt_cache_hit_tokens', None)
     fields = {
         "input_tokens": getattr(value, "prompt_tokens", None),
         "output_tokens": getattr(value, "completion_tokens", None),
         "total_tokens": getattr(value, "total_tokens", None),
+        "cached_input_tokens": cached,
     }
     return {
         key: int(item)

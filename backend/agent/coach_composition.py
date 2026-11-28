@@ -109,6 +109,8 @@ def build_unified_workflow(command, repository, gateway):
         catalog=SkillCatalog(), authorize=authorize, retriever=local_knowledge,
         language=command.language or 'en-US')
     policy = ContextPolicyConfig(strategy=settings.task_execution_strategy,
-        prefetch_enabled=settings.prefetch_enabled, version=settings.context_policy_version)
-    return UnifiedCoachWorkflow(StructuredDecisionAdapter(gateway), executor,
+        prefetch_enabled=settings.prefetch_enabled, version=settings.context_policy_version,
+        high_watermark=settings.context_compaction_high_watermark,
+        summary_threshold_chars=settings.tool_result_summary_threshold_chars)
+    return UnifiedCoachWorkflow(StructuredDecisionAdapter(gateway, protocol_mode=settings.agent_protocol_mode), executor,
         review_gateway=gateway, review_mode=settings.safety_review_mode, context_policy=policy)

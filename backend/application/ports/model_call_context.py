@@ -18,6 +18,10 @@ remaining_model_timeout: ContextVar[Callable[[], float] | None] = ContextVar(
 model_output_limit: ContextVar[int | None] = ContextVar("model_output_limit", default=None)
 
 
+class ModelProtocolFallbackRequired(Exception):
+    """A provider rejected native tools; JSON needs another budgeted attempt."""
+
+
 def model_timeout_options() -> dict[str, float]:
     remaining = remaining_model_timeout.get()
     return {"timeout": remaining()} if remaining is not None else {}

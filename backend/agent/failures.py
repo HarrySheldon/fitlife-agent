@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from backend.application.ports.model_call_context import ModelProtocolFallbackRequired
 
 
 class FailureCategory(str, Enum):
@@ -46,6 +47,9 @@ def classify_failure(error: Exception, *, stage: str, attempt: int) -> RuntimeFa
     code = str(getattr(error, "provider_code", None) or getattr(error, "code", "") or "").lower()
     name = type(error).__name__.lower()
     retry_after = getattr(error, "retry_after", None)
+    if isinstance(error, ModelProtocolFallbackRequired):
+        return _failure("MODEL_TRANSIENT_ERROR", FailureCategory.TRANSIENT, True,
+                        error, stage, attempt, status, retry_after)
     if retry_after is None and getattr(error, "retry_after_ms", None) is not None:
         retry_after = float(error.retry_after_ms) / 1000
     if code == "safety_refusal":

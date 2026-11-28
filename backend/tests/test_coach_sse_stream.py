@@ -115,7 +115,7 @@ def _conversation(client: TestClient, headers: dict[str, str]) -> str:
     return resp.json()["data"]["conversation_id"]
 
 
-def test_sse_live_stream_emits_progress_approved_answer_deltas_and_done(sse_client):
+def test_sse_live_stream_emits_progress_approved_answer_deltas_and_done(sse_client, monkeypatch):
     port = ControlledAnswer(body="First segment of approved advice. Second segment of approved advice.")
     svc = _bind_service(sse_client, port)
     try:
@@ -135,16 +135,28 @@ def test_sse_live_stream_emits_progress_approved_answer_deltas_and_done(sse_clie
         # Cross-user stream request is rejected with 404.
         assert sse_client.get(f"{BASE}/turns/{turn_id}/stream", headers=other_headers).status_code == 404
 
-        def release_soon():
-            port.started.wait(2)
+        subscribed = Event()
+        subscribe = svc.event_bus.subscribe
+
+        def subscribe_then_signal(*args, **kwargs):
+            result = subscribe(*args, **kwargs)
+            subscribed.set()
+            return result
+
+        monkeypatch.setattr(svc.event_bus, 'subscribe', subscribe_then_signal)
+
+        def release_after_subscription():
+            # Release even on timeout so a failed assertion cannot strand work.
+            subscribed.wait(5)
             port.release.set()
 
-        releaser = Thread(target=release_soon, daemon=True)
+        releaser = Thread(target=release_after_subscription, daemon=True)
         releaser.start()
         with sse_client.stream("GET", f"{BASE}/turns/{turn_id}/stream", headers=headers) as resp:
             assert resp.status_code == 200
             assert "text/event-stream" in resp.headers["content-type"]
             lines = list(resp.iter_lines())
+        assert subscribed.is_set(), 'the live SSE subscription was not established'
 
         events = _parse_sse_events(lines)
         names = [ev["event"] for ev in events]

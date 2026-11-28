@@ -116,7 +116,8 @@ class RuntimeContext:
 
     def set_model_metadata(self, *, provider=None, model=None):
         self.raise_if_cancelled()
-        self.provider = provider if provider in {"openai", "custom", "mock"} else None
+        from backend.domain.model_provider import DEFAULT_PROVIDERS
+        self.provider = provider if provider in {item.id for item in DEFAULT_PROVIDERS.list()} | {'mock'} else None
         # Configuration identifiers only; credentials/URLs/content have no field.
         self.model = model if isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9_.:/-]{1,100}", model) and not model.startswith(("sk-", "http")) else None
 
@@ -186,8 +187,14 @@ class RuntimeContext:
             raise BudgetExceeded("The run input budget was exhausted.")
     def consume_context(self, text):
         """Model context consumes tokens; the character ceiling is for the question."""
+        self.consume_context_tokens(self.token_estimator(text))
+
+    def consume_context_tokens(self, tokens):
+        """Charge opaque transport ingress without exposing its content."""
         self.raise_if_cancelled()
-        self.tokens += self.token_estimator(text)
+        if type(tokens) is not int or tokens < 0:
+            raise ValueError('INVALID_CONTEXT_TOKEN_COST')
+        self.tokens += tokens
         if self.tokens + self.output_tokens > self.policy.budget.max_tokens:
             raise BudgetExceeded("The run token budget was exhausted.")
     def raise_if_cancelled(self):
@@ -367,6 +374,7 @@ class RuntimeContext:
                             )
                             if measured_usage.cached_input_tokens is not None:
                                 span_attrs["cached_tokens"] = measured_usage.cached_input_tokens
+                                span_attrs["cached_input_tokens"] = measured_usage.cached_input_tokens
                         if self.provider:
                             span_attrs["provider"] = self.provider
                         if self.model:

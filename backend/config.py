@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # fingerprint, so it must name the code that actually ran; a mismatch is
     # refused at composition time rather than reported as a different policy.
     context_policy_version: str = 'context-policy-v1'
+    agent_protocol_mode: Literal['auto', 'native_tools', 'json'] = 'auto'
+    context_compaction_high_watermark: float = Field(default=0.80, ge=0.5, le=0.95)
+    tool_result_summary_threshold_chars: int = Field(default=3200, ge=500, le=50000)
     # Whether a trusted shortcut may prefetch the published skill it needs. It
     # only takes effect on the optimized side: the reference side is the
     # baseline and must stay free of the thing being measured.

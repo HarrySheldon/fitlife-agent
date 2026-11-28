@@ -19,6 +19,7 @@ side effect of this module existing.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -130,6 +131,8 @@ class ContextPolicyConfig:
     prefetch_enabled: bool = True
     version: str = CONTEXT_POLICY_VERSION
     max_chars: int = 24000
+    high_watermark: float = 0.80
+    summary_threshold_chars: int = 3200
 
     def __post_init__(self) -> None:
         if self.strategy not in STRATEGIES:
@@ -142,6 +145,10 @@ class ContextPolicyConfig:
             raise ValueError("CONTEXT_POLICY_VERSION_MISMATCH")
         if type(self.max_chars) is not int or not 1000 <= self.max_chars <= 200_000:
             raise ValueError("CONTEXT_CHARS_INVALID")
+        if not 0.5 <= self.high_watermark <= 0.95:
+            raise ValueError('CONTEXT_HIGH_WATERMARK_INVALID')
+        if not 500 <= self.summary_threshold_chars <= 50000:
+            raise ValueError('CONTEXT_SUMMARY_THRESHOLD_INVALID')
 
     @property
     def organizes(self) -> bool:
@@ -160,19 +167,8 @@ def _chars(messages) -> int:
     return len(json.dumps(list(messages), ensure_ascii=False, sort_keys=True, default=str))
 
 
-def _stub(item) -> dict:
-    """Identity without payload: what a later decision may still depend on."""
-    return {"role": item.get("role", "user"), "source": item["source"],
-            "revision": item.get("revision"), "call_id": item.get("call_id"),
-            "tool": item.get("tool"), "status": item.get("status", "ok"),
-            "source_version": item.get("source_version"),
-            "required_domains": list(item.get("required_domains") or []),
-            "compacted": True,
-            "content": json.dumps({"compacted": True, "call_id": item.get("call_id")},
-                                  ensure_ascii=False, sort_keys=True)}
-
-
-def organize_rear(messages, *, max_chars: int, keep_recent: int = 2):
+def organize_rear(messages, *, max_chars: int, keep_recent: int = 2,
+                  high_watermark: float = 0.80, threshold_chars: int = 3200, existing_cache=None):
     """Compact the bodies of older completed observations, keeping their provenance.
 
     Only ``tool_data`` is eligible, only the oldest entries are taken, and the
@@ -184,23 +180,69 @@ def organize_rear(messages, *, max_chars: int, keep_recent: int = 2):
     if type(keep_recent) is not int or keep_recent < 0:
         raise ValueError("keep_recent must be a non-negative integer")
     items = tuple(messages)
-    if _chars(items) <= max_chars:
+    if _chars(items) < max_chars * high_watermark:
         return items
+    cache = existing_cache if existing_cache is not None else {}
     candidates = [index for index, item in enumerate(items)
                   if item.get("source") == _COMPACTABLE_SOURCE and item.get("status", "ok") == "ok"
-                  and not _protected_observation(item)]
+                  and not item.get('compacted') and not _protected_observation(item)]
     protected = set(candidates[len(candidates) - keep_recent:]) if keep_recent else set()
     result = list(items)
     for index in candidates:
         if index in protected:
             continue
-        result[index] = _stub(items[index])
-        if _chars(result) <= max_chars:
-            break
+        item = items[index]
+        result[index] = freeze_large_tool_result(item,
+            threshold_chars=0 if item.get('tool') == 'skills.search' else threshold_chars,
+            existing_cache=cache)
     return tuple(result)
+
+
+def freeze_large_tool_result(observation, *, threshold_chars, existing_cache):
+    """Freeze a sanitized ingress summary; the executor retains the full result.
+
+    Retain every numerical fact and identifier with its original JSON path. The
+    path binds E# values to their chunk/source/release identifiers even when the
+    prose is large. Published skill instructions and refusals are never reduced.
+    """
+    item = observation
+    if (item.get('status', 'ok') != 'ok' or _protected_observation(item)
+            or len(item.get('content', '')) <= threshold_chars):
+        return item
+    call_id = item.get('call_id')
+    if not call_id:
+        return item
+    if call_id in existing_cache:
+        return {**item, 'content': existing_cache[call_id], 'compacted': True}
+    payload = json.loads(item['content'])
+    facts = {}
+
+    def visit(value, path='$', key=''):
+        if isinstance(value, dict):
+            for name in sorted(value):
+                visit(value[name], f'{path}.{name}', name)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                visit(child, f'{path}[{index}]', key)
+        else:
+            optional_prose = key == 'description' or (item.get('tool') == 'skills.search' and key == 'data')
+            # Keep flags, nulls, labels and identifiers, plus numerical claims
+            # inside prose. Only reviewed optional discovery prose can be omitted.
+            if not isinstance(value, str) or not optional_prose or re.search(r'\d', value):
+                facts[path] = value
+    visit(payload)
+    summary = json.dumps({'compacted': True, 'call_id': call_id, 'tool': item.get('tool'),
+        'status': item.get('status', 'ok'), 'source_version': item.get('source_version'),
+        'required_domains': item.get('required_domains', []), 'facts': facts},
+        ensure_ascii=False, sort_keys=True)
+    # A fact-dense payload may not be reducible. Keep it rather than discard facts.
+    if len(summary) >= len(item['content']):
+        return item
+    existing_cache[call_id] = summary
+    return {**item, 'content': summary, 'compacted': True}
 
 
 def _protected_observation(item) -> bool:
     # Private facts and published instructions can constrain every later action.
     # Only discovery metadata is disposable without a domain-aware summarizer.
-    return item.get('tool') not in {'skills.search'}
+    return item.get('tool') not in {'skills.search', 'catalog.search_foods', 'catalog.search_exercises'}

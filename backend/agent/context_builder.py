@@ -4,6 +4,7 @@ from datetime import datetime, timezone, timedelta
 import json
 from pathlib import Path
 import re
+from hashlib import sha256
 from backend.application.ports.agent_decision_gateway import AgentDecisionRequest
 from backend.domain.coach_answer import resolve_language
 
@@ -50,15 +51,25 @@ def build_context(principal, command, tool_descriptions, *, now=None, max_chars=
         if item.get('role') in {'user', 'assistant'} and isinstance(item.get('body'), str):
             messages.append({'role': item['role'], 'content': redact(item['body'][:2000]),
                              'source': 'untrusted_history'})
-    messages.append({'role': 'user', 'content': redact(command.question), 'source': 'current_request'})
-    messages.append({'role': 'user', 'source': 'runtime_state', 'content': serialized({
+    tail = [{'role': 'user', 'content': redact(command.question), 'source': 'current_request'},
+    {'role': 'user', 'source': 'runtime_state', 'content': serialized({
         'revision': 0, 'as_of': now.isoformat(), 'language': resolve_language(requested=command.language),
         'answer_mode': command.answer_mode or 'brief', 'phase': 'understand',
         'coach_action': command.coach_action,
-    })})
-    while len(serialized(messages)) > max_chars and len(messages) > 2:
-        messages.pop(0)
+    })}]
+    # Select a bounded suffix once, before any model trajectory exists.
+    available = max_chars - len(serialized(tail))
+    selected, used = [], 0
+    for item in reversed(messages):
+        cost = len(serialized(item)) + 2
+        if used + cost > available:
+            break
+        selected.append(item)
+        used += cost
+    messages = list(reversed(selected)) + tail
     if len(serialized(messages)) > max_chars:
         raise ValueError('CONTEXT_BUDGET_EXCEEDED')
-    return AgentDecisionRequest(SYSTEM_INSTRUCTIONS, tuple(messages),
-                                tuple(sorted(tool_descriptions, key=lambda item: item['name'])))
+    tools = tuple(sorted(tool_descriptions, key=lambda item: item['name']))
+    fingerprint = sha256((SYSTEM_INSTRUCTIONS + serialized(tools)).encode('utf-8')).hexdigest()
+    return AgentDecisionRequest(SYSTEM_INSTRUCTIONS, tuple(messages), tools,
+                                prefix_fingerprint=fingerprint)

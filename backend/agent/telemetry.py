@@ -20,7 +20,7 @@ _SPAN_NAMES = frozenset({
     "fitlife.rag.retrieve", "fitlife.rag.rerank", "fitlife.coach.sse",
 })
 _METRICS = frozenset({
-    "input_tokens", "output_tokens", "cached_tokens", "total_tokens",
+    "input_tokens", "output_tokens", "cached_tokens", "cached_input_tokens", "total_tokens",
     "tool_calls", "model_calls", "attempt", "retry_count", "delay_ms",
     "candidate_count", "hit_count", "duration_ms",
 })

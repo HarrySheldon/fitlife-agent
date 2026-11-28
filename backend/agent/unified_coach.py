@@ -84,6 +84,10 @@ class UnifiedCoachWorkflow:
         read_access_request = []
         recorded_tool_calls: list[dict] = []
         start_decision_index = 1
+        frozen_summaries = {}
+        compaction_count = compaction_failures = 0
+        as_of = next(json.loads(item['content'])['as_of'] for item in request.messages
+                     if item.get('source') == 'runtime_state')
 
         raw_checkpoint = getattr(context, 'initial_checkpoint', None)
         if isinstance(raw_checkpoint, dict) and raw_checkpoint.get('schema_version') == 2:
@@ -101,6 +105,15 @@ class UnifiedCoachWorkflow:
                 for domain, saved_ver in ckpt.dependency_versions.items()
                 if domain in live_versions and live_versions[domain] != saved_ver
             }
+            # Only public discovery/catalog observations are eligible. Do not
+            # restore stale summaries after any dependency invalidation.
+            if not invalidated_domains and policy.organizes:
+                eligible_ids = {entry.call_id for entry in ckpt.cached_tool_calls
+                    if entry.tool in {'skills.search', 'catalog.search_foods', 'catalog.search_exercises'}
+                    and entry.observation.get('status') == 'ok'}
+                frozen_summaries.update({key: value for key, value in ckpt.frozen_summaries.items()
+                                         if key in eligible_ids})
+                compaction_count = ckpt.compaction_count
             for rev_idx, entry in enumerate(ckpt.cached_tool_calls, start=1):
                 call = ToolCall(call_id=entry.call_id, tool=entry.tool, arguments=entry.arguments)
                 if set(entry.required_domains) & invalidated_domains:
@@ -118,8 +131,11 @@ class UnifiedCoachWorkflow:
                     payload = observation
                     await context.step('context_guard', lambda: None)
                 request = replace(request, messages=(*request.messages,
-                    {'role': 'assistant', 'content': call.model_dump_json(), 'source': 'agent_action'},
-                    {'role': 'user', 'content': serialized(payload), 'source': 'tool_data',
+                    {'role': 'assistant', 'content': call.model_dump_json(), 'source': 'agent_action', 'restored': True},
+                    {'role': 'user', 'content': frozen_summaries.get(call.call_id, serialized(payload)),
+                     'source': 'tool_data',
+                     'restored': True,
+                     **({'compacted': True} if call.call_id in frozen_summaries else {}),
                      'revision': rev_idx, 'call_id': call.call_id,
                      'tool': call.tool, 'status': observation.get('status', 'ok'),
                      'source_version': observation.get('source_version'),
@@ -143,12 +159,37 @@ class UnifiedCoachWorkflow:
                     'role': 'user', 'source': 'task_state',
                     'content': serialized({'revision': frame.revision, 'phase': frame.phase,
                                            'state': dict(frame.state)})}))
-            if policy.organizes:
+            if policy.organizes and compaction_failures < 2:
                 # Bounded organisation of the rear only: the bodies of older
                 # observations give way, their identity does not.
-                request = replace(request, messages=organize_rear(
-                    request.messages, max_chars=policy.max_chars))
-            context.consume_context(request.instructions + serialized(request.tool_descriptions) + serialized(request.messages))
+                try:
+                    organized = organize_rear(request.messages, max_chars=policy.max_chars,
+                        high_watermark=policy.high_watermark, threshold_chars=policy.summary_threshold_chars,
+                        existing_cache=frozen_summaries)
+                except (ValueError, TypeError, RecursionError):
+                    compaction_failures += 1
+                else:
+                    if organized != request.messages:
+                        compaction_count += 1
+                    request = replace(request, messages=organized)
+                    compaction_failures = 0
+            loaded_skills = tuple(sorted({item['data']['resource_id'] for item in self.executor.observations.values()
+                if item['tool'] == 'resources.read' and item['status'] == 'ok'}))
+            request = replace(request, status_bar={
+                'decision_step': decision_index, 'max_steps': 12,
+                'tool_calls_used': self.executor.attempts,
+                'remaining_token_budget': max(0, context.policy.budget.max_tokens - context.tokens - context.output_tokens),
+                'loaded_skills': loaded_skills, 'authorized_domains': tuple(sorted(principal.authorized_domains)),
+                'compaction_count': compaction_count, 'as_of': as_of})
+            context.consume_context(request.instructions + serialized(request.tool_descriptions) + serialized(request.messages)
+                                    + serialized(dict(request.status_bar)))
+            estimate_continuation = getattr(self.gateway, 'estimate_continuation_tokens', None)
+            if callable(estimate_continuation):
+                context.consume_context_tokens(estimate_continuation(request, context.token_estimator))
+            # Input accounting has reserved the frame using the larger pre-input
+            # remaining value; reporting the smaller remainder is conservative.
+            request = replace(request, status_bar={**request.status_bar,
+                'remaining_token_budget': max(0, context.policy.budget.max_tokens - context.tokens - context.output_tokens)})
             action = command.coach_action
             if not action and 'training' in self.executor.principal.authorized_domains:
                 action = 'training_plan_advice'
@@ -165,6 +206,9 @@ class UnifiedCoachWorkflow:
                         if item['tool'] == 'resources.read' and item['status'] == 'ok'}),
                 })
             progress()
+            status_snapshot = {'role': 'user', 'source': 'status_bar', 'content': serialized(
+                {'status_bar': dict(request.status_bar)})}
+            status_recorded = False
             try:
                 def decide():
                     # Recheck after Runtime's worker queue, immediately before
@@ -177,6 +221,8 @@ class UnifiedCoachWorkflow:
                         raise PermissionError('TASK_STATE_CHANGED')
                     return self.gateway.decide(request)
                 response = await context.tool('agent_decision_model', 'safe', decide)
+                request = replace(request, messages=(*request.messages, status_snapshot))
+                status_recorded = True
                 decision = DecisionEnvelope.model_validate({'decision': response.decision}).decision
                 context.consume_output(DecisionEnvelope(decision=decision).model_dump_json())
                 # Observation only: a session never turns model text into a grant.
@@ -189,6 +235,8 @@ class UnifiedCoachWorkflow:
                 failures += 1
                 if failures >= 2:
                     raise ValueError('AGENT_PROTOCOL_FAILED') from None
+                if not status_recorded:
+                    request = replace(request, messages=(*request.messages, status_snapshot))
                 request = replace(request, messages=(*request.messages, {
                     'role': 'user', 'source': 'protocol_error', 'content': 'INVALID_DECISION_SCHEMA'}))
                 continue
@@ -250,6 +298,8 @@ class UnifiedCoachWorkflow:
                                     'completed_steps': list(context.completed_steps),
                                     'dependency_versions': self._dependency_versions(principal.authorized_domains),
                                     'cached_tool_calls': deepcopy(recorded_tool_calls),
+                                    'frozen_summaries': dict(frozen_summaries),
+                                    'compaction_count': compaction_count,
                                 },
                                 step_index=decision_index,
                                 checkpoint_kind='step',
@@ -269,8 +319,11 @@ class UnifiedCoachWorkflow:
                         processing_mode='agent', message=(
                             '无法验证回答引用，本次回答未发布。请补充问题后重试。' if command.language == 'zh-CN'
                             else 'The answer citations could not be verified. The answer was withheld; please clarify and try again.')) from None
+                rejected_draft, _ = await context.step('context_guard', lambda: sanitize_context(
+                    {'rejected_draft': {'trust': 'untrusted', 'decision': decision.model_dump()}},
+                    default_pack(), scan_all=True))
                 request = replace(request, messages=(*request.messages,
-                    {'role': 'assistant', 'source': 'agent_action', 'content': decision.model_dump_json()},
+                    {'role': 'user', 'source': 'rejected_draft', 'content': serialized(rejected_draft)},
                     {'role': 'user', 'source': 'citation_error', 'content':
                      'INVALID_KNOWLEDGE_CITATION. Cite only evidence_id values returned by knowledge.search '
                      'and include their call_id in evidence_refs. Without evidence do not claim source support. '

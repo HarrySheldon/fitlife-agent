@@ -92,6 +92,7 @@ def test_otel_memory_exporter_records_hierarchy_tokens_and_redacts_secrets():
     assert ai_span.attributes["input_tokens"] == 120
     assert ai_span.attributes["output_tokens"] == 45
     assert ai_span.attributes["cached_tokens"] == 80
+    assert ai_span.attributes["cached_input_tokens"] == 80
     assert ai_span.attributes["total_tokens"] == 165
     assert ai_span.attributes["model"] == "gpt-5.5"
 
@@ -100,10 +101,49 @@ def test_otel_memory_exporter_records_hierarchy_tokens_and_redacts_secrets():
     assert "sensitive" not in repr(spans)
 
     events = repo.events(outcome.run_id, "user-1")
+    assert any(e.payload.get('cached_input_tokens') == 80 for e in events if e.event_type == 'TOOL_FINISHED')
     started = next(e for e in events if e.event_type == "RUN_STARTED")
     finished = next(e for e in events if e.event_type == "RUN_SUCCEEDED")
     assert started.payload.get("trace_id") == expected_trace_id
     assert finished.payload.get("trace_id") == expected_trace_id
+
+
+def test_deepseek_sdk_cached_usage_reaches_runtime_events_and_otel():
+    from backend.tests.test_native_protocol_and_kv_cache import make_gateway
+    from backend.tests.unified_coach.test_context_policy import command
+    from backend.tests.unified_coach.test_tool_authorization import executor
+    from backend.infrastructure.model_gateway.agent_decision_adapter import StructuredDecisionAdapter
+    from backend.agent.unified_coach import UnifiedCoachWorkflow
+    gateway, _ = make_gateway('chat', tool_call=False,
+        text='{"decision":{"kind":"ask","question":"今天想了解哪一部分？"}}')
+    gateway.provider = 'deepseek'
+    gateway.model = 'deepseek-reasoner'
+    create = gateway.client.chat.completions.create
+
+    def deepseek_create(**kwargs):
+        response = create(**kwargs)
+        response.usage = SimpleNamespace(prompt_tokens=100, completion_tokens=20,
+            total_tokens=120, prompt_cache_hit_tokens=80)
+        return response
+
+    gateway.client.chat.completions.create = deepseek_create
+    telemetry = build_telemetry_context(Settings(telemetry_exporter='memory'))
+    repo = MemoryRunRepository()
+    try:
+        outcome = AgentRuntime(repository=repo, telemetry=telemetry).execute_sync(command(),
+            UnifiedCoachWorkflow(StructuredDecisionAdapter(gateway), executor()))
+        telemetry.force_flush()
+        spans = telemetry.finished_spans()
+    finally:
+        shutdown_telemetry()
+    ai = next(span for span in spans if span.name == 'fitlife.ai.request')
+    assert ai.attributes['provider'] == 'deepseek'
+    assert ai.attributes['cached_input_tokens'] == 80
+    events = repo.events(outcome.run_id, 'owner')
+    finished = next(event for event in events if event.event_type == 'TOOL_FINISHED'
+                    and event.payload.get('cached_input_tokens') == 80)
+    assert finished.payload['usage_source'] == 'provider'
+    assert finished.payload['input_tokens'] == 100
 
 
 def test_langfuse_otlp_config_builds_basic_auth_and_endpoint_without_leaking_secret():

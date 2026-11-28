@@ -156,6 +156,50 @@ class OpenAIResponsesAdapter:
     def list_models(self) -> list[str]:
         return _model_ids(self.client.models.list(**model_timeout_options()))
 
+    def decide_messages(self, *, instructions, messages, tools, response_model, provider_state=None):
+        from .native_decisions import tool_definitions, parse_decision, NativeContinuation
+        inputs = []
+        for message in messages:
+            if message['role'] == 'tool':
+                inputs.append({'type': 'function_call_output', 'call_id': message['tool_call_id'],
+                               'output': message['content']})
+            elif message.get('tool_calls'):
+                for call in message['tool_calls']:
+                    saved = (provider_state or {}).get(call['id'])
+                    if isinstance(saved, NativeContinuation) and saved.matches(self, 'responses'):
+                        inputs.extend(saved.output_items)
+                    else:
+                        inputs.append({'type': 'function_call', 'call_id': call['id'],
+                                       'name': call['function']['name'], 'arguments': call['function']['arguments']})
+            else:
+                inputs.append(message)
+        limit = model_output_limit.get()
+        response = self.client.responses.create(model=self.model, instructions=instructions, input=inputs,
+            store=False, include=['reasoning.encrypted_content'],
+            tools=[{'type': 'function', **item} for item in tool_definitions(tools)],
+            parallel_tool_calls=False,
+            **({'max_output_tokens': limit} if limit is not None else {}), **model_timeout_options())
+        calls = [(item.call_id, item.name, item.arguments) for item in getattr(response, 'output', [])
+                 if getattr(item, 'type', None) == 'function_call']
+        if getattr(response, 'status', None) in {'incomplete', 'failed', 'cancelled'}:
+            raise ValueError('INCOMPLETE_NATIVE_DECISION')
+        output_items = []
+        if calls:
+            for item in getattr(response, 'output', []):
+                if callable(getattr(item, 'model_dump', None)):
+                    output_items.append(item.model_dump(mode='json', exclude_none=True))
+                elif isinstance(item, dict):
+                    output_items.append(dict(item))
+                else:
+                    # Lightweight SDK fakes keep the same public attribute shape.
+                    output_items.append(dict(vars(item)))
+        return StructuredModelResult(output=parse_decision(getattr(response, 'output_text', ''), calls,
+            tools, response_model), model=str(getattr(response, 'model', None) or self.model),
+            usage=_responses_usage(getattr(response, 'usage', None)),
+            provider_continuation=NativeContinuation('responses', self.provider, self.model,
+                transport_id=id(self.client),
+                output_items=tuple(output_items)) if calls else None)
+
     def close(self) -> None:
         self.client.close()
 
@@ -274,6 +318,7 @@ def _responses_usage(value: Any) -> dict[str, int]:
         "input_tokens": getattr(value, "input_tokens", None),
         "output_tokens": getattr(value, "output_tokens", None),
         "total_tokens": getattr(value, "total_tokens", None),
+        "cached_input_tokens": getattr(getattr(value, 'input_tokens_details', None), 'cached_tokens', None),
     }
     return {
         key: int(item)

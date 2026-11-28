@@ -52,6 +52,8 @@ class WorkflowStepCheckpoint(BaseModel):
     completed_steps: list[str] = Field(default_factory=list, max_length=64)
     dependency_versions: dict[str, str] = Field(default_factory=dict)
     cached_tool_calls: list[CachedToolObservation] = Field(default_factory=list, max_length=32)
+    frozen_summaries: dict[CheckpointId, str] = Field(default_factory=dict, max_length=32)
+    compaction_count: int = Field(default=0, ge=0, le=128)
 
 
 def restore_planner_state(checkpoint: dict) -> dict:

@@ -68,7 +68,7 @@ def test_real_provider_adapter_parses_action_json_with_fake_client(protocol):
         chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
     adapter = (OpenAIResponsesAdapter(client=client, model='fake') if protocol == 'responses'
                else OpenAIChatCompletionsAdapter(client=client, model='fake'))
-    result = StructuredDecisionAdapter(adapter).decide(AgentDecisionRequest('rules', (), (), 512))
+    result = StructuredDecisionAdapter(adapter, protocol_mode='json').decide(AgentDecisionRequest('rules', (), (), 512))
     assert result.decision.arguments == {'query': 'training'}
     assert result.model == 'resolved'
     assert len(calls) == 1

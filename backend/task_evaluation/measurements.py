@@ -80,6 +80,9 @@ TREATMENT_SETTINGS = (
     "context_policy_version",
     "prefetch_enabled",
     "task_cache_enabled",
+    "agent_protocol_mode",
+    "context_compaction_high_watermark",
+    "tool_result_summary_threshold_chars",
 )
 
 
