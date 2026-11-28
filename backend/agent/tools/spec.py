@@ -79,6 +79,10 @@ class ToolSpec:
     read_only: bool = True
     cacheable: bool = False
     max_result_chars: int = 16000
+    description: str = ""
+    when_to_use: str = ""
+    when_not_to_use: str = ""
+    examples: tuple[dict[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not _NAME.match(self.name):
@@ -109,5 +113,11 @@ class ToolSpec:
         return self.effect == "public_read"
 
     def describe(self) -> dict:
-        return {"name": self.name, "parameters": self.args_model.model_json_schema(),
+        parameters = self.args_model.model_json_schema()
+        if self.examples:
+            parameters['examples'] = list(self.examples)
+        description = ' '.join(part for part in (
+            self.description, f'Use when: {self.when_to_use}.' if self.when_to_use else '',
+            f'Do not use when: {self.when_not_to_use}.' if self.when_not_to_use else '') if part)
+        return {"name": self.name, "description": description, "parameters": parameters,
                 "read_only": self.effect != "draft_write"}

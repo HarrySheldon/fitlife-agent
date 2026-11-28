@@ -43,6 +43,9 @@ SPECS: dict[str, ToolSpec] = {
     for spec in (
         ToolSpec(
             name="skills.search",
+            description="Find published coaching methods.",
+            when_to_use="choosing a method", when_not_to_use="reading personal records",
+            examples=({'query': 'training plan'},),
             args_model=SkillSearchArgs,
             effect="public_read",
             handler=lambda args, ctx: ctx.catalog.search(args.query, args.limit),
@@ -50,12 +53,18 @@ SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             name="resources.read",
+            description="Read one discovered, release-pinned Skill resource.",
+            when_to_use="loading a selected method", when_not_to_use="reading arbitrary files",
+            examples=({'resource_id': 'skill:training-plan'},),
             args_model=ResourceReadArgs,
             effect="public_read",
             handler=lambda args, ctx: ctx.catalog.read(args.resource_id),
         ),
         ToolSpec(
             name="fitness.query",
+            description="Read authorized owner records in a bounded date range.",
+            when_to_use="facts are needed", when_not_to_use="permission is absent",
+            examples=({'domain': 'training', 'fields': ['exercise'], 'start_date': '2026-11-01', 'end_date': '2026-11-07'},),
             args_model=QueryArgs,
             effect="private_read",
             required_domains=_query_domains,
@@ -63,6 +72,9 @@ SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             name="knowledge.search",
+            description="Search local guidance with run-bound citations.",
+            when_to_use="supporting advice", when_not_to_use="looking up personal facts",
+            examples=({'query': 'recovery', 'scope': 'training'},),
             args_model=KnowledgeSearchArgs,
             effect="public_read",
             # Local knowledge only: health records never leave for a remote
@@ -71,6 +83,9 @@ SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             name="fitness.calculate",
+            description="Analyze returned evidence or validate proposed exercises.",
+            when_to_use="approved calculations are needed", when_not_to_use="inventing measurements",
+            examples=({'operation': 'workout_analysis', 'input_ref': 'workouts'},),
             args_model=CalculateArgs,
             effect="calculate",
             required_domains=_calculate_domains,
@@ -78,6 +93,9 @@ SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             name="catalog.search_foods",
+            description="Find public food nutrient entries.",
+            when_to_use="choosing food alternatives", when_not_to_use="reading meal history",
+            examples=({'query': 'egg'},),
             args_model=CatalogFoodSearchArgs,
             effect="public_read",
             handler=lambda args, _ctx: search_public_foods(args.query, args.limit),
@@ -85,6 +103,9 @@ SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             name="catalog.search_exercises",
+            description="Find public exercises matching equipment and muscle group.",
+            when_to_use="selecting movements", when_not_to_use="reading workout history",
+            examples=({'query': 'push-up', 'equipment': 'bodyweight'},),
             args_model=CatalogExerciseSearchArgs,
             effect="public_read",
             handler=lambda args, _ctx: search_public_exercises(
@@ -98,6 +119,9 @@ SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             name="fitness.progress",
+            description="Read authorized longitudinal progress summaries.",
+            when_to_use="assessing trends or adherence", when_not_to_use="needing individual record fields",
+            examples=({'aspect': 'exercise_progress', 'days': 30},),
             args_model=ProgressQueryArgs,
             effect="private_read",
             required_domains=_progress_domains,

@@ -66,13 +66,20 @@ class UnifiedCoachWorkflow:
         return replace(request, messages=(*request.messages[:cut], *added, *request.messages[cut:]))
 
     async def execute(self, command, context):
+        # Select once per run; never let model data alter the transport boundary.
+        from backend.config import get_settings
+        from backend.agent.tools.mcp_bridge import FitLifeMCPToolClient
+        if get_settings().agent_mcp_bridge_enabled and not isinstance(self.executor, FitLifeMCPToolClient):
+            self.executor = FitLifeMCPToolClient(self.executor)
         await context.step('input_guard', lambda: check_input(command.question))
         principal = self.executor.principal
         if command.user_id != principal.owner_id:
             raise PermissionError('OWNER_MISMATCH')
         policy = self.context_policy
         plan = policy.plan_for(command)
-        request = build_context(principal, command, tool_descriptions(self.executor.specs))
+        descriptions = (self.executor.tool_descriptions() if isinstance(self.executor, FitLifeMCPToolClient)
+                        else tool_descriptions(self.executor.specs))
+        request = build_context(principal, command, descriptions)
         if plan.resource_ids:
             request = await self._prefetch(principal, plan, request, context)
         before_run = getattr(self.session, 'before_run', None)

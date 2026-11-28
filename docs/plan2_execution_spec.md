@@ -12,7 +12,7 @@
 ## 执行进度
 
 - [x] 2.1 原生多轮协议、稳定前缀和状态栏（实现、规格复审、质量复审通过，最终相关回归 191 passed / 1 skipped）。
-- [ ] 2.2 MCP 与工具、Skill、Prompt 工程化。
+- [x] 2.2 MCP 与工具、Skill、Prompt 工程化（实现、规格及质量复审通过；扩大回归 313 passed / 1 skipped，最终关联复验 50 passed）。
 - [ ] 2.3 主备路由、独立审查与结构化健康记忆。
 - [ ] 2.4 Redis 后端与修订后的 RLS 租户隔离。
 - [ ] 2.5 配对评估、全量回归与报告冻结。
@@ -26,6 +26,15 @@
 - 最终修补后相关回归 **191 passed、1 skipped，59.48 秒，exit 0**，覆盖原生协议专项、统一教练全套、SSE、协议适配器、OTel、检查点及评估子进程等。SSE 采用订阅 Event 同步后保留全部原断言；最终全项目重跑将在 2.5 执行，不将先前全量失败记录改写为全量通过。
 - 原生推理续轮状态仅在本次运行私有内存中按协议、provider、model、client 及已验证调用绑定。DeepSeek reasoning_content 和 Responses 加密续轮数据不进入公共回答、事件或 checkpoint，额外续轮输入扣入原预算。旧历史与检查点作为显式数据恢复，引用纠错草稿经过 context_guard 清洗。两次独立复审最终均 PASS，`git diff --check` 通过。
 - 2026-11-28 恢复执行时 Docker 引擎未运行，首次关键回归在数据库 fixture 阶段连接超时，未执行到用例。启动 Docker Desktop 后隔离容器恢复，重新验证原生协议、SSE、OTel，**53 passed，26.46 秒**。前次阶段提交因自动审批服务额度耗尽未执行，本次复验后重新提交。
+
+### 2.2 实施与验证记录（2026-11-28）
+
+- 安装官方 MCP SDK 1.30，依赖范围 `mcp>=1.30,<2`；实现真实 Server / In-Memory ClientSession 及 STDIO 入口。生产工具 Schema 与调度统一经过桥接，关闭开关时保留原路径；所有调用继续经过原 ToolExecutor，身份与 Runtime context 在服务端固定，同一会话共享预算、取消信号及截止时间。
+- 补齐基础与计划调整工具的用途、反例及完整调用示例，并补齐逐字段示例。四份 Skill 只修改 description；九组中英文查询首位结果与阶段前基线一致。静态系统提示词包含五步 SOP、信任边界及三个固定示例，保持既有语言、数字和引用约束。
+- 独立审查要求修补生产 Schema 绕过桥导出、字段示例缺漏、SDK 未注册工具及协议验证失败日志泄露、依赖文件编码损坏；均已修补并复审 PASS。日志过滤限定 SDK 的日志来源，保留其他应用日志，不记录原始参数或异常正文。
+- 最后固定 context 修补前扩大回归 **313 passed、1 skipped，139.62 秒**；修补后关联回归 **50 passed，6.38 秒**。主会话独立重跑同一关联组 **50 passed，6.25 秒，exit 0**，覆盖完整 MCP 专项、统一循环与计划调整会话。未把扩大快照当作最后修补后的全项目结果；全项目终验仍在 2.5。
+- PostgreSQL RAG 门禁通过，目标 Recall@5=0.9554、MRR=0.9411、nDCG@5=0.9396、nDCG@10=0.9492；红队门禁 30/30 拦截、0/14 误拒。`git diff --check` 通过；所有依赖声明均可解析。未使用真实模型或正式业务数据。
+- 日志位于忽略目录 `.tmp/plan2-mcp-tests.log`、`.tmp/plan2-mcp-root-verification.log`、`.tmp/plan2-mcp-rag-gate.log`、`.tmp/plan2-mcp-redteam.log`；日志不作为 Git 交付物。
 
 ## 0. 执行上下文与硬性约束（必读）
 

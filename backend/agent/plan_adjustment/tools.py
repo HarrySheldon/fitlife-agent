@@ -20,13 +20,15 @@ from backend.domain.plan_adjustment import MAX_PATCHES, Patch
 class ReadBaseArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    fields: list[str] = Field(min_length=1, max_length=4)
+    fields: list[str] = Field(min_length=1, max_length=4, description="Select meta, constraints, training or diet.", examples=[["meta", "training"]])
 
 
 class SubmitCandidateArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    patches: list[Patch] = Field(min_length=1, max_length=MAX_PATCHES)
+    patches: list[Patch] = Field(min_length=1, max_length=MAX_PATCHES, description="Replacements within the bound task's change scope; never activation.",
+        examples=[[{'domain': 'diet', 'path': ['diet_plan', 'meals', 0], 'old_value': 'Toast',
+                    'new_value': 'Eggs and oats', 'reason': 'Match preference'}]])
 
 
 def _require_session(access: ToolAccess) -> None:
@@ -41,6 +43,9 @@ PLAN_TOOL_SPECS: dict[str, ToolSpec] = {
     for spec in (
         ToolSpec(
             name="plan.read_base",
+            description="Read the bound task's base plan and constraints.",
+            when_to_use="preparing a plan revision", when_not_to_use="no task is bound",
+            examples=({'fields': ['meta', 'constraints', 'training']},),
             args_model=ReadBaseArgs,
             effect="private_read",
             authorize=_require_session,
@@ -48,6 +53,9 @@ PLAN_TOOL_SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             name="plan.submit_candidate",
+            description="Submit a scoped draft for deterministic review, never activate it.",
+            when_to_use="a bound task has a complete candidate", when_not_to_use="activating or changing protected targets",
+            examples=({'patches': [{'domain': 'diet', 'path': ['diet_plan', 'meals', 0], 'old_value': 'Toast', 'new_value': 'Eggs and oats', 'reason': 'Match preference'}]},),
             args_model=SubmitCandidateArgs,
             effect="draft_write",
             read_only=False,

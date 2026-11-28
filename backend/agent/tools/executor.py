@@ -8,6 +8,15 @@ from backend.agent.tools.handlers import version_of
 from backend.agent.tools.spec import ToolAccess, ToolContext, ToolSpec
 from backend.agent.skills.catalog import SkillResourceError
 
+# Only reviewed codes may cross a tool boundary, never exception messages.
+_ERROR_CODES = frozenset('''OWNER_MISMATCH DUPLICATE_CALL_ID TOOL_NOT_AUTHORIZED
+INVALID_TOOL_ARGUMENTS TRUSTED_DOMAIN_SNAPSHOT_REQUIRED SCOPE_ACCESS_REVOKED
+SCOPE_PERMISSION_REQUIRED ACCOUNT_ACCESS_REVOKED AGENT_MODE_CHANGED
+PLAN_ADJUSTMENT_TASKS_DISABLED TASK_EXPIRED TASK_CLOSED TASK_SESSION_REQUIRED
+FIELD_NOT_AUTHORIZED RESULT_TOO_LARGE EVIDENCE_NOT_AUTHORIZED EVIDENCE_SCOPE_MISMATCH
+RESOURCE_NOT_AUTHORIZED RESOURCE_TOO_LARGE INVALID_SKILL_SEARCH UNKNOWN_EXERCISE
+UNKNOWN_PROGRESS_ASPECT AUTHENTICATED_OWNER_REQUIRED'''.split())
+
 
 class ToolExecutor:
     def __init__(self, *, principal, reads, catalog, authorize, retriever, language='en-US',
@@ -117,6 +126,11 @@ class ToolExecutor:
                 'data': data, 'evidence_id': call.call_id, 'source_version': version_of(data),
                 'required_domains': sorted(required), 'public': spec.public,
                 'domain': getattr(args, 'domain', None), 'fields': getattr(args, 'fields', None)}
+            if not spec.public:
+                # Also protect callers outside UnifiedCoachWorkflow (e.g. MCP).
+                from backend.safety.context import sanitize_context
+                from backend.safety.gate import default_pack
+                observation, _ = sanitize_context(observation, default_pack(), scan_all=True)
             self.observations[call.call_id] = deepcopy(observation)
             context.record('AGENT_TOOL_DECIDED', context, {'outcome': 'allow', 'cache_hits': int(cache_hit),
                 'agent_tool': call.tool if call.tool in RECORDED_TOOL_NAMES else 'other',
@@ -127,7 +141,7 @@ class ToolExecutor:
                 raise
             self.denials += 1
             code = 'INVALID_TOOL_ARGUMENTS' if isinstance(error, (ValidationError, KeyError)) else str(error)
-            if not code or len(code) > 80 or not code.replace('_', '').isalnum():
+            if code not in _ERROR_CODES:
                 code = 'TOOL_REJECTED'
             context.record('AGENT_TOOL_DECIDED', context, {'outcome': 'refuse', 'error_code': 'AGENT_TOOL_REJECTED',
                 'agent_tool': call.tool if call.tool in RECORDED_TOOL_NAMES else 'other',
