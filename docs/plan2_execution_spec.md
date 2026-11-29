@@ -83,6 +83,12 @@
 - 最终跨阶段审查发现 Plan `_runner` 忽略 `agent_protocol_mode`，始终采用 adapter 默认 auto。现显式转发设置；真实 runner、真实 Runtime 与 adapter 的四组回归覆盖 json、缺 native 能力明确拒绝、auto 两种兼容路径，原接线 2 failed / 2 passed → 修补后 4 passed。
 - 实现相关整组 48 passed，116.47 秒；主会话独立复验原两失败和全部 Redis/Plan runner 专项 **27 passed，20.47 秒**。独立规格复审与质量复审均 PASS，最终集成审查唯一 P2 关闭。证据 `.tmp/plan2-eval-fixture-fix.log`、`.tmp/plan2-final-fixes-root-verification.log`。全项目终验与配对报告仍未完成，不将本轮中断记录写成全量通过。
 
+### 2.5 完整回归的测试预置收口（2026-11-29）
+
+- `728abe1` 完整运行结束为 **25 failed、3179 passed、1 skipped，1094.10 秒**，真实退出码 1；未将这一快照当作全量通过。唯一跳过是 Windows 无符号链接创建权限。完整日志、退出状态及 25 个节点保存为 `.tmp/plan2-final-backend-728abe1*`。
+- 逐项核对后，23 项来自四个旧 API client 未初始化公共目录；另外一项测试替身把新健康记忆读取返回为 None，一项 legacy identity 测试仍依赖已经删除的请求内自动迁移。只在六个测试文件修补预置：四个客户端显式维护初始化；Spy 返回空记忆列表；legacy 用例显式迁移。保留原有全部业务、隔离、权限、幂等、零写、token version 0 及来源文件不变断言，不修改生产或全局 autouse 初始化。
+- 原 25 个失败节点 **25 passed，78.92 秒**；四个客户端、四个复用模块及安全零写/会话版本共十文件 **92 passed，220.17 秒**；主会话独立选取六文件各一条代表性原失败，**6 passed，19.60 秒**。独立规格及质量复审均 PASS，全分支原生产审查结论仍成立。日志 `.tmp/plan2-api-fixture-closeout.log`、`.tmp/plan2-api-fixture-root-verification.log`。这仍是修补后的限定验证，完整终验继续执行。
+
 ## 0. 执行上下文与硬性约束（必读）
 
 - **工作目录**：仓库根目录（当前分支：`feat/plan2-protocol-mcp-redis-rls`，基于 `main` `63312f9`，已完成 Plan 1：OTel/Langfuse、SSE 流式、Hybrid RAG 升级、44 条红队门禁、`Pass^k` 与首错归因、GitHub Actions CI）。

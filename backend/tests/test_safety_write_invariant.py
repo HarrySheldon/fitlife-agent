@@ -80,6 +80,9 @@ class _SpyRepository:
     def __init__(self) -> None:
         self.writes: list[str] = []
 
+    def read_health_memories(self, user_id=None):
+        return []
+
     def __getattr__(self, name: str):
         if name in WRITE_METHODS:
             def record(*args, **kwargs):

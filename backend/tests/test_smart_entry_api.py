@@ -5,6 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.config import get_settings
+from backend.infrastructure.postgres.runtime import get_admin_database
+from backend.infrastructure.startup import run_startup
 from backend.main import create_app
 
 
@@ -19,6 +21,7 @@ def client(monkeypatch):
     data_dir = Path(".tmp") / "pytest-smart-entry-api" / uuid4().hex
     monkeypatch.setenv("DATA_DIR", str(data_dir))
     get_settings.cache_clear()
+    run_startup(get_admin_database(), data_dir=data_dir)
     with TestClient(create_app()) as test_client:
         yield test_client
 

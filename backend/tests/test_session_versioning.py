@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 from backend.config import get_settings
 from backend.infrastructure.auth.file_identity_repository import hash_password
 from backend.infrastructure.auth.postgres_identity_repository import PostgresIdentityRepository
-from backend.infrastructure.postgres.runtime import get_database
+from backend.infrastructure.postgres.runtime import get_admin_database, get_database
+from backend.infrastructure.startup import run_startup
 from backend.main import create_app
 from backend.tools import auth_store as auth_store_module
 from backend.tools.auth_store import authenticate_user, create_access_token, register_user, user_from_token
@@ -83,6 +84,7 @@ def test_new_token_for_legacy_identity_migrates_and_carries_version_zero(monkeyp
     monkeypatch.setenv("DATA_DIR", str(data_dir))
     get_settings.cache_clear()
 
+    run_startup(get_admin_database(), data_dir=data_dir)
     user = authenticate_user("LEGACY-IDENTITY", "password123")
     assert user is not None
     token = create_access_token(user)
