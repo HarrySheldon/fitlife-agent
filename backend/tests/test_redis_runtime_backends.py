@@ -455,6 +455,64 @@ def test_actual_plan_runner_default_memory_reuses_bucket_without_redis(plan_runn
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("mode,has_native,expected_calls", [
+    ("json", True, ["json"]),
+    ("native_tools", False, []),
+    ("auto", False, ["json"]),
+    ("auto", True, ["native"]),
+])
+def test_actual_plan_runner_honors_selected_decision_protocol(
+    plan_runner_parts, monkeypatch, mode, has_native, expected_calls,
+):
+    from backend.agent.contracts import AgentResult
+    from backend.agent.decision import AskDecision, DecisionEnvelope
+    from backend.application.ports.agent_decision_gateway import AgentDecisionRequest
+    from backend.application.ports.structured_model_gateway import StructuredModelResult
+    from backend.infrastructure.model_gateway.native_decisions import NativeToolsUnsupported
+
+    api, task, _, _ = plan_runner_parts
+    calls = []
+
+    class Gateway:
+        model = "offline"
+
+        def result(self, protocol):
+            calls.append(protocol)
+            return StructuredModelResult(
+                DecisionEnvelope(decision=AskDecision(question="Which equipment?")),
+                self.model, {},
+            )
+
+        def parse_structured(self, **kwargs):
+            return self.result("json")
+
+    gateway = Gateway()
+    if has_native:
+        gateway.decide_messages = lambda **kwargs: gateway.result("native")
+    monkeypatch.setattr(api, "resolve_user_model_gateway", lambda owner: gateway)
+
+    class Workflow:
+        def __init__(self, adapter, executor, **kwargs):
+            self.adapter = adapter
+
+        async def execute(self, command, context):
+            result = await context.tool(
+                "write_answer_model", "safe",
+                lambda: self.adapter.decide(AgentDecisionRequest("rules", (), ())),
+            )
+            assert result.decision.kind == "ask"
+            return AgentResult("ok", "knowledge_qa", {}, {}, (), "mock")
+
+    monkeypatch.setattr(api, "UnifiedCoachWorkflow", Workflow)
+    run = api._runner(Settings(_env_file=None, agent_protocol_mode=mode))
+    if mode == "native_tools" and not has_native:
+        with pytest.raises(NativeToolsUnsupported, match="Native decisions are unavailable"):
+            asyncio.run(run(*task("protocol")))
+    else:
+        assert asyncio.run(run(*task("protocol"))).status == "succeeded"
+    assert calls == expected_calls
+
+
 def test_plan_service_cache_tracks_effective_admission_configuration(monkeypatch):
     from backend.api import plan_adjustment as api
     selected = [Settings(_env_file=None)]

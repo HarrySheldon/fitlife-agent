@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.config import get_settings
+from backend.infrastructure.postgres.runtime import get_admin_database
+from backend.infrastructure.startup import run_startup
 from backend.main import create_app
 from backend.task_evaluation.contracts import Scenario
 from backend.task_evaluation.runner import NetworkAttempt, ScriptedGateway, execute_scenario
@@ -50,7 +52,8 @@ def _build_client(tmp_path: Path, monkeypatch, *, database=None) -> TestClient:
         monkeypatch.setenv("DATABASE_URL", database.dsn)
         monkeypatch.setenv("DATABASE_SCHEMA", database.target_schema)
     get_settings.cache_clear()
-    # Enter the context so the lifespan hook runs migrations and catalog seeding.
+    # Provision this test environment explicitly; web startup only checks readiness.
+    run_startup(database or get_admin_database(), data_dir=data_dir)
     client = TestClient(create_app())
     client.__enter__()
     _clients.append(client)

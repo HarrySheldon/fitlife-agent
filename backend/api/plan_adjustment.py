@@ -291,7 +291,8 @@ def _runner(settings):
                 return reviewer.parse_structured(**kwargs)
         session.review_gateway = AuthorizedReviewGateway()
         workflow = UnifiedCoachWorkflow(
-            StructuredDecisionAdapter(gateway), executor, session=session,
+            StructuredDecisionAdapter(gateway, protocol_mode=settings.agent_protocol_mode),
+            executor, session=session,
             review_gateway=gateway, review_mode=settings.safety_review_mode)
         command = AgentCommand(
             "plan_adjustment", request.instructions, owner, surface="plan",

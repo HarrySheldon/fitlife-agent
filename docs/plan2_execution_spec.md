@@ -76,6 +76,13 @@
 - 前端 build 通过；首次全量 356 passed / 1 failed（进展页仍加载时超过本地化断言等待时间），未改源码或断言，缩小组 40 passed，再次完整运行 **58 文件、357 passed，214.60 秒**。保留首次失败，不宣称已消除所有加载时序波动。红队最新 30/30 拦截、0/14 误拒。依赖检查无冲突。
 - 日志在忽略目录 `.tmp/plan2-rls-*.log`、`.tmp/plan2-final-frontend-*.log`、`.tmp/plan2-final-redteam.log`。合成评估明确使用隔离 schema 的管理员模式，不作为 RLS 证明；任意 SQL 会话控制者自行修改身份 GUC 仍在本期保护范围之外。全后端及配对评估留待 2.5，不把专项结果写成全项目通过。
 
+### 2.5 首轮终验发现与修补（2026-11-29）
+
+- 在 `bdbd242` 开始全后端运行，收集 3201 项；会话在已执行 1800 项时被中断，日志停在 56%，没有完整退出结果。通过进度与收集顺序定位两个失败为评估 runner 的环境隔离与幂等重放测试。恢复时 Docker 引擎亦停止，先恢复既有隔离 PG/Redis，再复现业务失败；连接阶段错误单独保留，不当作业务缺陷。
+- 实证两项测试目录为空，确认接口正确返回 HTTP 422 `SMART_ENTRY_DRAFT_INCOMPLETE`。旧测试夹具仍依赖 Web lifespan 自动播种，改为测试环境显式维护初始化，保留所有原隔离和幂等断言，不恢复普通请求管理员回退。原两项 2 failed → 2 passed。
+- 最终跨阶段审查发现 Plan `_runner` 忽略 `agent_protocol_mode`，始终采用 adapter 默认 auto。现显式转发设置；真实 runner、真实 Runtime 与 adapter 的四组回归覆盖 json、缺 native 能力明确拒绝、auto 两种兼容路径，原接线 2 failed / 2 passed → 修补后 4 passed。
+- 实现相关整组 48 passed，116.47 秒；主会话独立复验原两失败和全部 Redis/Plan runner 专项 **27 passed，20.47 秒**。独立规格复审与质量复审均 PASS，最终集成审查唯一 P2 关闭。证据 `.tmp/plan2-eval-fixture-fix.log`、`.tmp/plan2-final-fixes-root-verification.log`。全项目终验与配对报告仍未完成，不将本轮中断记录写成全量通过。
+
 ## 0. 执行上下文与硬性约束（必读）
 
 - **工作目录**：仓库根目录（当前分支：`feat/plan2-protocol-mcp-redis-rls`，基于 `main` `63312f9`，已完成 Plan 1：OTel/Langfuse、SSE 流式、Hybrid RAG 升级、44 条红队门禁、`Pass^k` 与首错归因、GitHub Actions CI）。
