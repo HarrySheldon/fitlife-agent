@@ -15,7 +15,7 @@
 - [x] 2.2 MCP 与工具、Skill、Prompt 工程化（实现、规格及质量复审通过；扩大回归 313 passed / 1 skipped，最终关联复验 50 passed）。
 - [x] 2.3 主备路由、独立审查与结构化健康记忆（规格及质量复审 PASS，最终相关独立复验 145 passed）。
 - [x] 2.4 Redis 后端与修订后的 RLS 租户隔离（两部分规格及质量复审均 PASS；独立 RLS 15 项及 Redis 21 项通过）。
-- [ ] 2.5 配对评估、全量回归与报告冻结。
+- [x] 2.5 配对评估、全量回归与报告冻结（3204 passed / 1 skipped；两组 repeat 3 Mock 配对质量 PASS；详见[最终报告](benchmarks/plan2_benchmark_report.md)）。
 
 ### 2.1 实施中验证记录
 
@@ -88,6 +88,16 @@
 - `728abe1` 完整运行结束为 **25 failed、3179 passed、1 skipped，1094.10 秒**，真实退出码 1；未将这一快照当作全量通过。唯一跳过是 Windows 无符号链接创建权限。完整日志、退出状态及 25 个节点保存为 `.tmp/plan2-final-backend-728abe1*`。
 - 逐项核对后，23 项来自四个旧 API client 未初始化公共目录；另外一项测试替身把新健康记忆读取返回为 None，一项 legacy identity 测试仍依赖已经删除的请求内自动迁移。只在六个测试文件修补预置：四个客户端显式维护初始化；Spy 返回空记忆列表；legacy 用例显式迁移。保留原有全部业务、隔离、权限、幂等、零写、token version 0 及来源文件不变断言，不修改生产或全局 autouse 初始化。
 - 原 25 个失败节点 **25 passed，78.92 秒**；四个客户端、四个复用模块及安全零写/会话版本共十文件 **92 passed，220.17 秒**；主会话独立选取六文件各一条代表性原失败，**6 passed，19.60 秒**。独立规格及质量复审均 PASS，全分支原生产审查结论仍成立。日志 `.tmp/plan2-api-fixture-closeout.log`、`.tmp/plan2-api-fixture-root-verification.log`。这仍是修补后的限定验证，完整终验继续执行。
+
+### 2.5 最终验收与报告冻结（2026-11-29）
+
+- 测量源码固定为 `da8f0f75562d31bd2caa66159bf706bb30b3683a`。后端最终完整运行 **3204 passed、1 skipped，1200.92 秒，exit 0**；唯一 skip 是 Windows 无符号链接权限。前端构建通过（28.11 秒，保留 >500 kB chunk 警告），最终完整重跑 **58 文件、357 passed，214.60 秒**。前端首轮冷懒加载超时曾为 356 passed / 1 failed，未改断言，定向 40 passed 后完整通过，不声明已消除全部 flakiness。
+- 同源码最终 RAG/红队及 Coach/Plans 两侧与 comparison 共八阶段全部 exit 0，最终输出 `.tmp/plan2-benchmark-da8f0f7-retry1`。RAG 四变体七指标与 64 cases 明细见[Plan 2 量化验收报告](benchmarks/plan2_benchmark_report.md)；目标门禁 PASS，红队固定 44 题为 30/30 拦截、0/14 误拒。独立低权限 RLS 15 项与 Redis 21 项通过，不将合成 admin worker 当成生产低权限性能测量。
+- Coach 36 pairs、Plans 24 pairs，两侧分别 36/36 与 24/24 成功，Pass@3 / Pass^3 均为 1、首错为 0，质量门禁 PASS，无拒配/缺配或越权、重复写入、无效激活。120 runs 均为脚本化 Mock 契约验证，包含预期拒绝、取消及冲突等结果，不是随机真实模型准确率。
+- Coach 本地场景 HTTP 累计处理均值下降 6.6018%，P50 1965.9444→1949.7820 ms，P95 3903.6290→3925.3608 ms；Plans 均值下降 1.08461%，P50 3333.3025→3245.9510 ms，P95 4351.6006→4420.4855 ms，均值下降区间 [-3.12, 5.53]% 跨零。两组尾部均略回退。此为同一重构后 commit 的策略对照，排除初始化/轮询 sleep/后台等待，不能解释为 Plan 2 相对旧版提速或用户端到端延迟。
+- Coach 6/72 运行总量用量未知，总 token、降幅及每成功成本均为 N/A；Plans 两侧 Mock 字符折算 335313，下降 0%，每通过场景估算 13971.375（非货币）。两组 candidate_ms 均无样本；Provider 实际 tokens、KV 命中及云端延迟未测。未使用真实密钥或付费调用。
+- 首次基准 `.tmp/plan2-benchmark-da8f0f7` 因 Docker Desktop/PG 中断，Coach reference 35/36，perf-retry repeat 2 为 worker_error（粗分类 invariant_mismatch）。退出原因未确认，OOM 标志 false。保留失败批次，恢复后对全部八阶段在新目录重采样，不混入先前成功样本。前述中断及 728abe1 完整失败历史继续保留。
+- 报告提供直接可运行的 PowerShell 命令、环境、指标口径和边界；独立规格及质量复审均 PASS。主会话另核对 120 条记录的源码/提示词摘要、模式及重复序号，PowerShell 复现块语法检查通过，后端/前端与测量源码无差异。原始日志仍留忽略目录。此处完成仅指特性分支实现及本地验收冻结，未执行 live、保留库迁移、main 合并或推送。
 
 ## 0. 执行上下文与硬性约束（必读）
 
